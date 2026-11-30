@@ -147,8 +147,8 @@ non-yanked PyPI file. With no `before` value it checks all four packages before
 the framework can be published. Promotion reuses the selected wheels; it does
 not rebuild them.
 
-The framework repository currently contains no publication job. The existing
-protected native gate passed for the admitted manifest above. Hosted BRep
-qualification requires its own reviewed manifest and Rhino runner.
-Framework publishing requires separate explicit approval and implementation.
+The existing protected native gate passed for the admitted manifest above.
+Hosted BRep qualification requires its own reviewed manifest and Rhino runner.
+The repository has no publication job, so framework publishing remains structurally
+disabled and still requires separate explicit approval and implementation.
 
