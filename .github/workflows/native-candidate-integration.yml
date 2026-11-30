@@ -116,7 +116,6 @@ jobs:
           cp .github/candidates/candidate_integration.py "${RUNNER_TEMP}/framework-integration/harness/"
           cp .github/candidates/candidate_typing_consumer.py "${RUNNER_TEMP}/framework-integration/harness/"
           cp .github/candidates/candidate_brep_json.py "${RUNNER_TEMP}/framework-integration/harness/"
-          cp .github/candidates/brep_legacy_occ_v1.json "${RUNNER_TEMP}/framework-integration/harness/"
           cp .github/candidates/environment-native-linux-py312.yml "${RUNNER_TEMP}/framework-integration/harness/"
           cp .github/candidates/runtime-linux-py312.txt "${RUNNER_TEMP}/framework-integration/harness/"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -187,11 +186,10 @@ jobs:
         run: |
           cd "${RUNNER_TEMP}/candidate-execution"
           cp "${RUNNER_TEMP}/framework-integration/harness/candidate_brep_json.py" .
-          cp "${RUNNER_TEMP}/framework-integration/harness/brep_legacy_occ_v1.json" .
           python -m pytest candidate_brep_json.py --junitxml candidate-brep-json-junit.xml
           python "${RUNNER_TEMP}/framework-integration/harness/candidate_artifacts.py" verify-junit candidate-brep-json-junit.xml \
             --required test_candidate_brep_standalone_json_roundtrip \
             --required test_candidate_brep_nested_json_roundtrip \
-            --required test_candidate_brep_reads_historical_occ_json \
-            --required test_candidate_brep_legacy_fallback_remains_readable
+            --required test_candidate_brep_requires_units \
+            --required test_candidate_brep_analytic_json_roundtrip
 

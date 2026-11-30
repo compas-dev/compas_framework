@@ -12,6 +12,9 @@ from math import pi
 from pathlib import Path
 from typing import Literal
 
+from analytic_fixture import ANALYTIC_FIXTURES
+from analytic_fixture import measure as measure_analytic
+from analytic_fixture import signature as analytic_signature
 from interchange import from_prototype_data
 from interchange import to_prototype_data
 from interchange_validation import validate
@@ -25,7 +28,7 @@ from run_probe import _measure_compound
 from run_probe import _save
 from run_probe import _signature
 
-FIXTURE_NAMES = (*FIXTURES, "compound", *NURBS_FIXTURES)
+FIXTURE_NAMES = (*FIXTURES, "compound", *NURBS_FIXTURES, *ANALYTIC_FIXTURES)
 INVALID_GEOMETRY_CASES = ("face", "cavity")
 Backend = Literal["occ", "rhino"]
 Phase = Literal["export", "import", "return"]
@@ -40,6 +43,8 @@ def _fixture_adapter(backend, name):
 
 
 def _fixture_signature(name, data):
+    if name in ANALYTIC_FIXTURES:
+        return analytic_signature(name, data)
     # Reuse the existing independent fixture assertions against the
     # relevant topology and geometry after converting its record layout.
     record = to_prototype_data(data)
@@ -54,6 +59,8 @@ def _fixture_signature(name, data):
 
 
 def _measure_fixture(backend, adapter, name, native, data):
+    if name in ANALYTIC_FIXTURES:
+        return measure_analytic(name, adapter, native, data)
     if name == "compound":
         planar_adapter = importlib.import_module(f"{backend}_adapter")
         return _measure_compound(adapter, native, planar_adapter)
@@ -89,8 +96,6 @@ def _codec(backend):
     def write_brep(native, *, units):
         brep = Brep(native_brep=native, units=units)
         data = json.loads(brep.to_jsonstring(minimal=True))["data"]
-        if data["schema"] != "compas.brep.interchange":
-            raise ValueError("A supported OCC fixture fell back to legacy JSON.")
         return data
 
     return read_brep, write_brep
@@ -110,12 +115,13 @@ def _check_invalid_geometry(backend, name, data, read_brep):
         edges = {trim["edge"] for face in faces for loop in face["loops"] for trim in loop["trims"]}
         vertices = {vertex for index in edges for vertex in component["edges"][index]["vertices"]}
         for face in faces:
-            face["surface"]["origin"][0] += 20.0
+            face["surface"]["data"]["frame"]["point"][0] += 20.0
         for index in vertices:
             component["vertices"][index][0] += 20.0
         for index in edges:
-            for point in component["edges"][index]["curve"]["points"]:
-                point[0] += 20.0
+            line = component["edges"][index]["curve"]["data"]
+            line["start"][0] += 20.0
+            line["end"][0] += 20.0
 
     expected_errors = (ValueError,)
     if backend == "occ":
@@ -152,7 +158,7 @@ def _stage(backend: Backend, phase: Phase, source: Backend | None) -> tuple[str,
 
 
 def run(backend: Backend, phase: Phase, directory: Path, source: Backend | None = None) -> dict:
-    """Export, reconstruct, or return all nine native fixtures."""
+    """Export, reconstruct, or return the native fixture matrix."""
     directory.mkdir(parents=True, exist_ok=True)
     read_brep, write_brep = _codec(backend)
     output_prefix, input_prefix, origin = _stage(backend, phase, source)

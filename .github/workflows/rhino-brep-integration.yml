@@ -63,10 +63,11 @@ jobs:
         with:
           name: rhino-brep-harness
           path: ${{ runner.temp }}/rhino-input-${{ github.run_id }}-${{ github.run_attempt }}/harness
-      - name: Run all nine fixtures through both complete native round trips
+      - name: Run all fixtures through both complete native round trips
         env:
           RHINO8_OCC_PYTHON: ${{ vars.RHINO8_OCC_PYTHON }}
           RHINO8_BREP_CODEC_ZIP: ${{ vars.RHINO8_BREP_CODEC_ZIP }}
+          RHINO8_BREP_CODEC_SHA256: ${{ vars.RHINO8_BREP_CODEC_SHA256 }}
           PYTHONPATH: ""
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
@@ -75,6 +76,7 @@ jobs:
             "${inputs}/harness/scripts/run_rhino_brep_candidate.py" \
             --candidate-bundle "${inputs}/candidates" \
             --bundle "${RHINO8_BREP_CODEC_ZIP:?Set the path to the verified Rhino 8 codec ZIP}" \
+            --bundle-sha256 "${RHINO8_BREP_CODEC_SHA256:?Set the reviewed Rhino 8 codec ZIP SHA-256}" \
             --output "${RUNNER_TEMP}/rhino-brep-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

@@ -1,6 +1,7 @@
 """Executable reference API for the proposed shared BRep interchange format."""
 
 from copy import deepcopy
+from itertools import groupby
 from math import dist
 
 from interchange_validation import SCHEMA
@@ -29,6 +30,42 @@ def _geometry_format(kind, surfaces):
     raise NotImplementedError("The reference adapters support planar solids and individual NURBS faces.")
 
 
+def _separate_knots(full_knots):
+    knots = []
+    multiplicities = []
+    for knot, equal_knots in groupby(full_knots):
+        knots.append(knot)
+        multiplicities.append(sum(1 for _ in equal_knots))
+    return knots, multiplicities
+
+
+def _expand_knots(knots, multiplicities):
+    return [knot for knot, multiplicity in zip(knots, multiplicities) for _ in range(multiplicity)]
+
+
+def _nurbs_curve_data(curve):
+    knots, multiplicities = _separate_knots(curve["knots"])
+    return {**curve, "knots": knots, "multiplicities": multiplicities, "is_periodic": False}
+
+
+def _nurbs_surface_data(surface):
+    (knots_u, mults_u), (knots_v, mults_v) = map(_separate_knots, surface["knots"])
+    degree_u, degree_v = surface["degrees"]
+    periodic_u, periodic_v = surface.get("periodic", [False, False])
+    return {
+        "control_points": surface["points"],
+        "weights": surface["weights"],
+        "knots_u": knots_u,
+        "knots_v": knots_v,
+        "mults_u": mults_u,
+        "mults_v": mults_v,
+        "degree_u": degree_u,
+        "degree_v": degree_v,
+        "is_periodic_u": periodic_u,
+        "is_periodic_v": periodic_v,
+    }
+
+
 def _shared_component(record):
     planar = record["schema"] == _PLANAR
     kind = "solid" if record["solid"] else "face"
@@ -47,17 +84,18 @@ def _shared_component(record):
         if planar:
             edge["curve"] = {
                 "type": "line",
-                "points": [list(component["vertices"][index]) for index in edge["vertices"]],
+                "data": dict(zip(("start", "end"), (list(component["vertices"][index]) for index in edge["vertices"]))),
             }
         else:
-            edge["curve"]["type"] = "nurbs"
+            edge["curve"] = {"type": "nurbs", "data": _nurbs_curve_data(edge["curve"])}
     for face in component["faces"]:
         face["uv_bounds"] = face.pop("domain")
         if planar:
-            face["surface"] = {"type": "plane", **face.pop("plane")}
+            plane = face.pop("plane")
+            frame = {"point": plane["origin"], "xaxis": plane["xaxis"], "yaxis": plane["yaxis"]}
+            face["surface"] = {"type": "plane", "data": {"frame": frame, "xsize": 1, "ysize": 1}}
         else:
-            face["surface"]["type"] = "nurbs"
-            face["surface"].setdefault("periodic", [False, False])
+            face["surface"] = {"type": "nurbs", "data": _nurbs_surface_data(face["surface"])}
         for loop in face["loops"]:
             for trim in loop["trims"]:
                 if planar:
@@ -117,27 +155,42 @@ def _prototype_component(component):
     planar = schema == _PLANAR
     curve_type = "line" if planar else "nurbs"
     for edge in edges:
-        curve = edge["curve"]
-        if curve.pop("type") != curve_type:
+        record = edge["curve"]
+        if record["type"] != curve_type:
             raise NotImplementedError("Reference edge geometry must match the planar or NURBS adapter.")
+        curve = record["data"]
         if planar:
             points = [vertices[index] for index in edge["vertices"]]
-            if curve["points"] != points:
+            if [curve["start"], curve["end"]] != points:
                 raise NotImplementedError("Reference planar edge endpoints must match the vertices exactly.")
             _require_linear_domain(edge["domain"], points)
             del edge["curve"]
         else:
+            if curve.pop("is_periodic"):
+                raise NotImplementedError("Reference NURBS fixtures use nonperiodic edges.")
+            curve["knots"] = _expand_knots(curve["knots"], curve.pop("multiplicities"))
+            edge["curve"] = curve
             _require_complete_curve(edge["domain"], curve)
     for face in faces:
         face["domain"] = face.pop("uv_bounds")
-        surface = face["surface"]
-        del surface["type"]
+        surface = face["surface"]["data"]
         if planar:
-            face["plane"] = face.pop("surface")
-        elif surface["periodic"] == [False, False]:
-            del surface["periodic"]
-        elif surface["periodic"] != [True, False]:
-            raise NotImplementedError("The reference NURBS adapters support periodicity in U only.")
+            if surface["xsize"] != 1 or surface["ysize"] != 1:
+                raise NotImplementedError("Reference planar fixtures use model length parameters.")
+            frame = surface["frame"]
+            face["plane"] = {"origin": frame["point"], "xaxis": frame["xaxis"], "yaxis": frame["yaxis"]}
+            del face["surface"]
+        else:
+            face["surface"] = {
+                "points": surface["control_points"],
+                "weights": surface["weights"],
+                "degrees": [surface["degree_u"], surface["degree_v"]],
+                "knots": [_expand_knots(surface["knots_u"], surface["mults_u"]), _expand_knots(surface["knots_v"], surface["mults_v"])],
+            }
+            if surface["is_periodic_v"]:
+                raise NotImplementedError("The reference NURBS adapters support periodicity in U only.")
+            if surface["is_periodic_u"]:
+                face["surface"]["periodic"] = [True, False]
         for loop in face["loops"]:
             for trim in loop["trims"]:
                 curve = trim["curve"]

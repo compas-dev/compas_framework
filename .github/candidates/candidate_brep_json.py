@@ -11,10 +11,8 @@ from compas.geometry import Box
 from compas.geometry import Brep
 from compas.geometry import Point
 from compas.geometry import Sphere
+from compas.geometry import SphericalSurface
 from compas.geometry import brep_json_context
-
-_LEGACY_ARCHIVE = Path(__file__).with_name("brep_legacy_occ_v1.json")
-_LEGACY_GUID = UUID("2aeeb908-a305-4faf-8db5-821bc5c78ded")
 
 
 def _box_brep() -> Brep:
@@ -46,7 +44,7 @@ def test_candidate_brep_standalone_json_roundtrip(tmp_path: Path) -> None:
     assert envelope["data"]["schema"] == "compas.brep.interchange"
     assert envelope["data"]["version"] == 1
     assert envelope["data"]["units"] == "mm"
-    assert "native" not in envelope["data"]
+    assert envelope["data"] == source.__data__
 
     with brep_json_context(backend="occ"):
         restored = Brep.from_json(archive)
@@ -73,39 +71,39 @@ def test_candidate_brep_nested_json_roundtrip(tmp_path: Path) -> None:
     assert restored[1] == point
 
 
-def test_candidate_brep_reads_historical_occ_json() -> None:
-    envelope = json.loads(_LEGACY_ARCHIVE.read_text(encoding="utf-8"))
-    assert envelope["dtype"] == "compas.geometry/Brep"
-    assert envelope["data"]["schema"] == "compas.brep"
-    assert envelope["data"]["version"] == 1
-    assert envelope["data"]["native"]["backend"] == "occ"
-
-    restored = Brep.from_json(_LEGACY_ARCHIVE)
-
-    _assert_box(restored, name="Legacy asymmetric box", guid=_LEGACY_GUID, units=None)
-
-
-def _legacy_roundtrip(source: Brep, archive: Path) -> Brep:
-    source.to_json(archive)
-    envelope = json.loads(archive.read_text(encoding="utf-8"))
-    assert envelope["dtype"] == "compas.geometry/Brep"
-    assert envelope["data"]["schema"] == "compas.brep"
-    assert envelope["data"]["version"] == 1
-    assert envelope["data"]["units"] == source.units
-    assert envelope["data"]["native"]["backend"] == "occ"
-    return Brep.from_json(archive)
-
-
-def test_candidate_brep_legacy_fallback_remains_readable(tmp_path: Path) -> None:
+def test_candidate_brep_requires_units(tmp_path: Path) -> None:
     box = _box_brep()
     box.units = None
-    restored_box = _legacy_roundtrip(box, tmp_path / "unitless-box.json")
-    _assert_box(restored_box, name=box.name, guid=box.guid, units=None)
+    with pytest.raises(ValueError, match="unit"):
+        box.to_json(tmp_path / "unitless-box.json")
 
+
+def test_candidate_brep_analytic_json_roundtrip(tmp_path: Path) -> None:
     sphere = Brep.from_sphere(Sphere(2.0))
     sphere.name = "Candidate analytic sphere"
     sphere.units = "mm"
-    restored_sphere = _legacy_roundtrip(sphere, tmp_path / "sphere.json")
+    archive = tmp_path / "sphere.json"
+
+    sphere.to_json(archive)
+    data = json.loads(archive.read_text(encoding="utf-8"))["data"]
+    (face,) = data["components"][0]["faces"]
+    assert face["surface"]["type"] == "sphere"
+    surface = SphericalSurface.__from_data__(face["surface"]["data"])
+    assert surface.radius == pytest.approx(2.0)
+    component = data["components"][0]
+    assert len([trim for trim in face["loops"][0]["trims"] if trim["edge"] is None]) == 2
+    for trim in face["loops"][0]["trims"]:
+        if trim["edge"] is None:
+            vertices = [trim["vertex"]] * 2
+        else:
+            vertices = component["edges"][trim["edge"]]["vertices"]
+            if trim["reversed"]:
+                vertices = vertices[::-1]
+        for uv, index in zip(trim["curve"]["points"], vertices):
+            assert list(surface.point_at(*uv)) == pytest.approx(component["vertices"][index])
+    with brep_json_context(backend="occ"):
+        restored_sphere = Brep.from_json(archive)
+
     assert type(restored_sphere) is Brep
     assert (restored_sphere.name, restored_sphere.guid, restored_sphere.units) == (sphere.name, sphere.guid, "mm")
     assert restored_sphere.is_valid

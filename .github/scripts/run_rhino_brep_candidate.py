@@ -15,7 +15,6 @@ from zipfile import ZipFile
 from candidate_artifacts import sha256_file
 from candidate_artifacts import verify_offline_bundle
 
-RHINO_BUNDLE_SHA256 = "7fde860d021bf1b1066c417310211f23a71943647304e60670a24551011b73a6"
 DEFAULT_RHINOCODE = Path("/Applications/Rhino 8.app/Contents/Resources/bin/rhinocode")
 HARNESS = Path(__file__).resolve().parents[1] / "brep-interchange"
 
@@ -68,14 +67,14 @@ def _run_host(rhinocode: Path, host: str, directory: Path, script: str, report_n
             raise ValueError(f"Rhino {name} failed.\n{phase['error']}")
 
 
-def run(wheels: tuple[Path, Path], bundle: Path, output: Path, rhinocode: Path, host: str | None) -> None:
+def run(wheels: tuple[Path, Path], bundle: Path, bundle_sha256: str, output: Path, rhinocode: Path, host: str | None) -> None:
     """Install exact wheels and execute both native round trips for each fixture."""
     if sys.version_info[:2] != (3, 12):
         raise ValueError("Run the OCC candidate side with Python 3.12.")
     bundle = bundle.resolve(strict=True)
     bundle_digest = sha256_file(bundle)
-    if bundle_digest != RHINO_BUNDLE_SHA256:
-        raise ValueError(f"Unexpected Rhino 8 bundle SHA-256 {bundle_digest}.")
+    if bundle_digest != bundle_sha256:
+        raise ValueError(f"Rhino 8 bundle has SHA-256 {bundle_digest}, expected {bundle_sha256}.")
 
     core, occ = wheels
     wheels = core.resolve(strict=True), occ.resolve(strict=True)
@@ -122,6 +121,7 @@ def main() -> None:
     selection.add_argument("--candidate-bundle", type=Path, help="Credential-free bundle from candidate artifact retrieval.")
     selection.add_argument("--wheels", nargs=2, type=Path, metavar=("CORE", "OCC"), help="Two explicit local candidate wheels.")
     parser.add_argument("--bundle", type=Path, required=True, help="Exact Rhino 8 codec ZIP.")
+    parser.add_argument("--bundle-sha256", required=True, help="SHA-256 from the reviewed Rhino codec build.")
     parser.add_argument("--output", type=Path, required=True, help="New directory under temporary storage.")
     parser.add_argument("--rhinocode", type=Path, default=DEFAULT_RHINOCODE)
     parser.add_argument("--rhino-id")
@@ -131,7 +131,7 @@ def main() -> None:
     else:
         core, occ = options.wheels
         wheels = core, occ
-    run(wheels, options.bundle, options.output, options.rhinocode, options.rhino_id)
+    run(wheels, options.bundle, options.bundle_sha256, options.output, options.rhinocode, options.rhino_id)
 
 
 if __name__ == "__main__":

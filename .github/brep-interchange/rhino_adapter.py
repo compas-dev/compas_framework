@@ -1,6 +1,14 @@
 """Planar BRep interchange probe for Rhino 8 and its embedded Python."""
 
 import Rhino.Geometry as rg
+from analytic_fixture import CENTER
+from analytic_fixture import HEIGHT
+from analytic_fixture import MAJOR_RADIUS
+from analytic_fixture import MINOR_RADIUS
+from analytic_fixture import RADIUS
+from analytic_fixture import XAXIS
+from analytic_fixture import YAXIS
+from analytic_fixture import point
 from System import Array
 
 SCHEMA = "compas.brep.planar-prototype"
@@ -60,7 +68,31 @@ def make_fixture(name):
         if not brep.Faces[0].OrientationIsReversed:
             brep.Flip()
         return brep
+    frame = rg.Plane(rg.Point3d(*CENTER), rg.Vector3d(*XAXIS), rg.Vector3d(*YAXIS))
+    if name == "sphere":
+        return rg.Sphere(frame, RADIUS).ToBrep()
+    if name == "cylinder":
+        return rg.Cylinder(rg.Circle(frame, RADIUS), HEIGHT).ToBrep(True, True)
+    if name == "cone":
+        # Rhino places the apex at the plane origin and the base along its normal.
+        apex = rg.Plane(rg.Point3d(*point(z=HEIGHT)), rg.Vector3d(*XAXIS), -rg.Vector3d(*YAXIS))
+        return rg.Cone(apex, HEIGHT, RADIUS).ToBrep(True)
+    if name == "torus":
+        return rg.Torus(frame, MAJOR_RADIUS, MINOR_RADIUS).ToBrep()
     raise ValueError("Unknown fixture: " + name)
+
+
+def analytic_surface_types(brep):
+    """Read the analytic support types from the underlying Rhino surfaces."""
+    kinds = {
+        "plane": "IsPlanar",
+        "sphere": "IsSphere",
+        "cylinder": "IsCylinder",
+        "cone": "IsCone",
+        "torus": "IsTorus",
+    }
+    surfaces = [face.UnderlyingSurface() for face in brep.Faces]
+    return [next((kind for kind, method in kinds.items() if getattr(surface, method)(TOLERANCE)), "other") for surface in surfaces]
 
 
 def measure(brep):

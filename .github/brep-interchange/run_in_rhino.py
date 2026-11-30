@@ -31,6 +31,7 @@ def _staged_modules(directory):
     names = (
         "run_probe",
         "run_interchange",
+        "analytic_fixture",
         "interchange",
         "interchange_validation",
         "rhino_adapter",

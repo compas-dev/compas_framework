@@ -1,152 +1,200 @@
 """Validate shared BRep JSON structure and indexed topology without a native kernel."""
 
+from __future__ import annotations
+
 from collections import defaultdict
 from math import isclose
-from math import isfinite
+from math import tau
+from sys import float_info
 
 SCHEMA = "compas.brep.interchange"
 VERSION = 1
 
 
-def _require(condition, path, message):
+def _require(condition: object, path: str, message: str) -> None:
     if not condition:
         raise ValueError(f"{path}: {message}")
 
 
-def _record(value, path, fields=None):
-    _require(isinstance(value, dict), path, "expected a JSON object")
+def _record(value: object, path: str, fields: str | None = None) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}: expected a JSON object")
     if fields is not None:
         _require(value.keys() == set(fields.split()), path, f"expected fields {fields}")
     return value
 
 
-def _array(value, path, size=None):
-    _require(isinstance(value, list), path, "expected a JSON array")
+def _array(value: object, path: str, size: int | None = None) -> list[object]:
+    if not isinstance(value, list):
+        raise ValueError(f"{path}: expected a JSON array")
     if size is not None:
         _require(len(value) == size, path, f"expected {size} entries")
     return value
 
 
-def _number(value, path):
-    _require(
-        type(value) is int or (type(value) is float and isfinite(value)),
-        path,
-        "expected a finite number",
-    )
-    return value
+def _number(value: object, path: str) -> float:
+    if (type(value) is int or type(value) is float) and -float_info.max <= value <= float_info.max:
+        return value
+    raise ValueError(f"{path}: expected a finite number in the floating-point range")
 
 
-def _positive(value, path):
+def _positive(value: object, path: str) -> None:
     _require(_number(value, path) > 0, path, "expected a positive number")
 
 
-def _flag(value, path):
-    _require(type(value) is bool, path, "expected a boolean")
-
-
-def _reference(value, size, path):
-    _require(type(value) is int and 0 <= value < size, path, "index out of range")
+def _flag(value: object, path: str) -> bool:
+    if type(value) is not bool:
+        raise ValueError(f"{path}: expected a boolean")
     return value
 
 
-def _coordinates(value, dimension, path):
-    for index, coordinate in enumerate(_array(value, path, dimension)):
-        _number(coordinate, f"{path}[{index}]")
+def _reference(value: object, size: int, path: str) -> int:
+    if type(value) is not int or not 0 <= value < size:
+        raise ValueError(f"{path}: index out of range")
+    return value
 
 
-def _interval(value, path):
-    _coordinates(value, 2, path)
-    _require(value[0] < value[1], path, "expected an ascending interval")
+def _coordinates(value: object, dimension: int, path: str) -> list[float]:
+    return [_number(coordinate, f"{path}[{index}]") for index, coordinate in enumerate(_array(value, path, dimension))]
 
 
-def _knots(knots, degree, count, path):
-    _require(
-        type(degree) is int and 1 <= degree < count,
-        path,
-        "degree must be positive and less than the control point count",
-    )
-    values = _array(knots, path, count + degree + 1)
-    for index, value in enumerate(values):
-        _number(value, f"{path}[{index}]")
+def _interval(value: object, path: str) -> tuple[float, float]:
+    start, end = _coordinates(value, 2, path)
+    _require(start < end, path, "expected an ascending interval")
+    return start, end
+
+
+def _knots(knots: object, degree: object, count: int, path: str) -> tuple[int, list[float]]:
+    if type(degree) is not int or not 1 <= degree < count:
+        raise ValueError(f"{path}: degree must be positive and less than the control point count")
+    values = _coordinates(knots, count + degree + 1, path)
     _require(values == sorted(values), path, "knots must be nondecreasing")
     _require(values[degree] < values[count], path, "knot support must have positive length")
-    return values[degree], values[count]
+    return degree, values
 
 
-def _weights(value, count, path):
-    for index, weight in enumerate(_array(value, path, count)):
+def _weights(value: object, count: int, path: str) -> list[object]:
+    weights = _array(value, path, count)
+    for index, weight in enumerate(weights):
         _positive(weight, f"{path}[{index}]")
+    return weights
 
 
-def _curve(curve, dimension, domain, path):
-    curve = _record(curve, path)
-    kind = curve.get("type")
-    if kind == "line":
-        _record(curve, path, "type points")
-        points = _array(curve["points"], f"{path}.points", 2)
-    else:
-        _require(kind == "nurbs", path, "expected a line or NURBS curve")
-        _record(curve, path, "type degree knots points weights")
-        points = _array(curve["points"], f"{path}.points")
-        _weights(curve["weights"], len(points), f"{path}.weights")
-        lower, upper = _knots(curve["knots"], curve["degree"], len(points), f"{path}.knots")
+def _native_knots(knots: object, mults: object, degree: object, count: int, path: str) -> tuple[int, list[float]]:
+    values = _coordinates(knots, len(_array(knots, path)), path)
+    _require(all(a < b for a, b in zip(values, values[1:])), path, "unique knots must increase")
+    counts = _array(mults, f"{path} multiplicities", len(values))
+    if type(degree) is not int or not 1 <= degree < count:
+        raise ValueError(f"{path}: degree must be positive and less than the control point count")
+    multiplicities: list[int] = []
+    for value in counts:
+        if type(value) is not int or not 1 <= value <= degree + 1:
+            raise ValueError(f"{path}: invalid knot multiplicity")
+        multiplicities.append(value)
+    _require(sum(multiplicities) == count + degree + 1, path, "wrong expanded knot count")
+    return _knots([knot for knot, mult in zip(values, multiplicities) for _ in range(mult)], degree, count, path)
+
+
+def _frame(value: object, path: str, *, planar: bool = False) -> None:
+    frame = _record(value, path, "point xaxis yaxis")
+    point = _coordinates(frame["point"], 3, f"{path}.point")
+    xaxis = _coordinates(frame["xaxis"], 3, f"{path}.xaxis")
+    yaxis = _coordinates(frame["yaxis"], 3, f"{path}.yaxis")
+    for key, axis in (("xaxis", xaxis), ("yaxis", yaxis)):
         _require(
-            lower <= domain[0] < domain[1] <= upper,
-            path,
-            "effective domain falls outside the knot support",
+            all(abs(value) <= 1.0 + 1e-9 for value in axis) and isclose(sum(value * value for value in axis), 1, rel_tol=0, abs_tol=1e-9),
+            f"{path}.{key}",
+            "expected a unit axis",
         )
+    _require(abs(sum(x * y for x, y in zip(xaxis, yaxis))) <= 1e-9, path, "frame axes must be orthogonal")
+    if planar:
+        _require(all(abs(vector[2]) <= 1e-9 for vector in (point, xaxis, yaxis)), path, "a UV frame must lie in the XY plane")
+
+
+def _circular_curve(curve: dict[str, object], domain: tuple[float, float], path: str, *, planar: bool) -> None:
+    _record(curve, path, "type data")
+    path = f"{path}.data"
+    fields = "frame radius" if curve["type"] == "circle" else "frame radius start_angle end_angle"
+    geometry = _record(curve["data"], path, fields)
+    _frame(geometry["frame"], f"{path}.frame", planar=planar)
+    _positive(geometry["radius"], f"{path}.radius")
+    if curve["type"] == "circle":
+        _require(domain[1] - domain[0] <= tau + 1e-9, path, "expected at most one full turn")
+    else:
+        start = _number(geometry["start_angle"], f"{path}.start_angle")
+        end = _number(geometry["end_angle"], f"{path}.end_angle")
+        _require(0 <= start < end <= tau, path, "expected increasing angles within [0, 2π]")
+        _require(start - 1e-9 <= domain[0] < domain[1] <= end + 1e-9, path, "effective domain falls outside the arc")
+
+
+def _curve(value: object, dimension: int, domain: tuple[float, float], path: str) -> None:
+    curve = _record(value, path)
+    kind = curve.get("type")
+    if kind in ("circle", "arc"):
+        _circular_curve(curve, domain, path, planar=dimension == 2)
+        return
+    if dimension == 3:
+        _record(curve, path, "type data")
+        path = f"{path}.data"
+        geometry = _record(curve["data"], path)
+        if kind == "line":
+            _record(geometry, path, "start end")
+            _coordinates(geometry["start"], 3, f"{path}.start")
+            _coordinates(geometry["end"], 3, f"{path}.end")
+            return
+        _require(kind == "nurbs", path, "expected a line, NURBS, circle or arc")
+        _record(geometry, path, "degree knots multiplicities points weights is_periodic")
+        points = _array(geometry["points"], f"{path}.points")
+        _flag(geometry["is_periodic"], f"{path}.is_periodic")
+        degree, knots = _native_knots(geometry["knots"], geometry["multiplicities"], geometry["degree"], len(points), f"{path}.knots")
+    elif kind == "line":
+        _record(curve, path, "type points")
+        for index, point in enumerate(_array(curve["points"], f"{path}.points", 2)):
+            _coordinates(point, 2, f"{path}.points[{index}]")
+        return
+    else:
+        _require(kind == "nurbs", path, "expected a line, NURBS, circle or arc")
+        geometry = _record(curve, path, "type degree knots points weights")
+        points = _array(geometry["points"], f"{path}.points")
+        degree, knots = _knots(geometry["knots"], geometry["degree"], len(points), f"{path}.knots")
+    _weights(geometry["weights"], len(points), f"{path}.weights")
+    _require(knots[degree] <= domain[0] < domain[1] <= knots[len(points)], path, "effective domain falls outside the knot support")
     for index, point in enumerate(points):
         _coordinates(point, dimension, f"{path}.points[{index}]")
 
 
-def _surface(surface, path):
-    surface = _record(surface, path)
-    kind = surface.get("type")
-    if kind == "plane":
-        _record(surface, path, "type origin xaxis yaxis")
-        for key in ("origin", "xaxis", "yaxis"):
-            _coordinates(surface[key], 3, f"{path}.{key}")
-        xaxis, yaxis = surface["xaxis"], surface["yaxis"]
-        for key, axis in (("xaxis", xaxis), ("yaxis", yaxis)):
-            _require(
-                all(abs(value) <= 1.0 + 1e-9 for value in axis) and isclose(sum(value * value for value in axis), 1, rel_tol=0, abs_tol=1e-9),
-                f"{path}.{key}",
-                "expected a unit axis",
-            )
-        _require(
-            abs(sum(x * y for x, y in zip(xaxis, yaxis))) <= 1e-9,
-            path,
-            "plane axes must be orthogonal",
-        )
-        return
-
-    _require(kind == "nurbs", path, "expected a plane or NURBS surface")
-    _record(surface, path, "type degrees knots points weights periodic")
-    degrees = _array(surface["degrees"], f"{path}.degrees", 2)
-    knots = _array(surface["knots"], f"{path}.knots", 2)
-    points = _array(surface["points"], f"{path}.points")
-    _require(points, f"{path}.points", "expected a control net")
-    count_u = len(_array(points[0], f"{path}.points[0]"))
-    weights = _array(surface["weights"], f"{path}.weights", len(points))
-    for v, (row, weight_row) in enumerate(zip(points, weights)):
-        for u, point in enumerate(_array(row, f"{path}.points[{v}]", count_u)):
-            _coordinates(point, 3, f"{path}.points[{v}][{u}]")
-        _weights(weight_row, count_u, f"{path}.weights[{v}]")
-    periodic = _array(surface["periodic"], f"{path}.periodic", 2)
-    for axis, count in enumerate((count_u, len(points))):
-        degree, axis_knots = degrees[axis], knots[axis]
-        knot_path = f"{path}.knots[{axis}]"
-        lower, upper = _knots(axis_knots, degree, count, knot_path)
-        _flag(periodic[axis], f"{path}.periodic[{axis}]")
-        if periodic[axis]:
+def _nurbs_surface(surface: object, path: str) -> None:
+    geometry = _record(
+        surface,
+        path,
+        "degree_u degree_v knots_u knots_v mults_u mults_v control_points weights is_periodic_u is_periodic_v",
+    )
+    points = _array(geometry["control_points"], f"{path}.control_points")
+    _require(points, f"{path}.control_points", "expected a control net")
+    count_u = len(_array(points[0], f"{path}.control_points[0]"))
+    weights = _array(geometry["weights"], f"{path}.weights", len(points))
+    point_rows = []
+    weight_rows = []
+    for v, (point_row, weight_row) in enumerate(zip(points, weights)):
+        row = _array(point_row, f"{path}.control_points[{v}]", count_u)
+        for u, point in enumerate(row):
+            _coordinates(point, 3, f"{path}.control_points[{v}][{u}]")
+        point_rows.append(row)
+        weight_rows.append(_weights(weight_row, count_u, f"{path}.weights[{v}]"))
+    for axis, count in (("u", count_u), ("v", len(points))):
+        knot_path = f"{path}.knots_{axis}"
+        degree, axis_knots = _native_knots(geometry[f"knots_{axis}"], geometry[f"mults_{axis}"], geometry[f"degree_{axis}"], count, knot_path)
+        if _flag(geometry[f"is_periodic_{axis}"], f"{path}.is_periodic_{axis}"):
             shift = count - degree
+            period = axis_knots[count] - axis_knots[degree]
             _require(
-                all(isclose(end - start, upper - lower, rel_tol=1e-9) for start, end in zip(axis_knots, axis_knots[shift:])),
+                0 < period <= float_info.max
+                and all(delta <= float_info.max and isclose(delta, period, rel_tol=1e-9) for delta in (end - start for start, end in zip(axis_knots, axis_knots[shift:]))),
                 knot_path,
                 "periodic knots must repeat at the active period",
             )
-            for key, net in (("points", points), ("weights", weights)):
-                rows = net if axis == 0 else zip(*net)
+            for key, net in (("control_points", point_rows), ("weights", weight_rows)):
+                rows = net if axis == "u" else zip(*net)
                 _require(
                     all(row[:degree] == row[-degree:] for row in rows),
                     f"{path}.{key}",
@@ -154,40 +202,70 @@ def _surface(surface, path):
                 )
 
 
-def _edge(edge, vertex_count, path):
-    edge = _record(edge, path, "vertices domain curve")
-    endpoints = _array(edge["vertices"], f"{path}.vertices", 2)
-    for index, vertex in enumerate(endpoints):
-        _reference(vertex, vertex_count, f"{path}.vertices[{index}]")
-    _interval(edge["domain"], f"{path}.domain")
-    _curve(edge["curve"], 3, edge["domain"], f"{path}.curve")
-    return endpoints
+def _surface(data: object, path: str) -> None:
+    surface = _record(data, path, "type data")
+    kind = surface["type"]
+    path = f"{path}.data"
+    if kind == "nurbs":
+        _nurbs_surface(surface["data"], path)
+        return
+    geometry = _record(surface["data"], path)
+    if kind == "plane":
+        _record(geometry, path, "frame xsize ysize")
+        for key in ("xsize", "ysize"):
+            _require(_number(geometry[key], f"{path}.{key}") == 1, f"{path}.{key}", "planar chart sizes must be one")
+    elif kind == "torus":
+        _record(geometry, path, "frame radius_axis radius_pipe")
+        for key in ("radius_axis", "radius_pipe"):
+            _positive(geometry[key], f"{path}.{key}")
+        _require(_number(geometry["radius_axis"], path) > _number(geometry["radius_pipe"], path), path, "expected a ring torus")
+    else:
+        _require(kind in ("sphere", "cylinder", "cone"), path, "expected a supported analytic or NURBS surface")
+        _record(geometry, path, "frame radius height" if kind == "cone" else "frame radius")
+        _positive(geometry["radius"], f"{path}.radius")
+        if kind == "cone":
+            _positive(geometry["height"], f"{path}.height")
+    _frame(geometry["frame"], f"{path}.frame")
 
 
-def _trim(trim, edges, vertex_count, path):
-    trim = _record(trim, path)
+def _edge(data: object, vertex_count: int, path: str) -> tuple[int, int]:
+    edge = _record(data, path, "vertices domain curve")
+    start, end = _array(edge["vertices"], f"{path}.vertices", 2)
+    start = _reference(start, vertex_count, f"{path}.vertices[0]")
+    end = _reference(end, vertex_count, f"{path}.vertices[1]")
+    domain = _interval(edge["domain"], f"{path}.domain")
+    _curve(edge["curve"], 3, domain, f"{path}.curve")
+    return start, end
+
+
+def _trim(data: object, edges: list[tuple[int, int]], vertex_count: int, path: str) -> tuple[tuple[int, int], tuple[int, bool] | None]:
+    trim = _record(data, path)
     if trim.get("edge") is None:
         _record(trim, path, "edge vertex domain curve")
         pole = _reference(trim["vertex"], vertex_count, f"{path}.vertex")
         endpoints = (pole, pole)
+        use = None
     else:
         _record(trim, path, "edge reversed domain curve")
         edge = _reference(trim["edge"], len(edges), f"{path}.edge")
-        _flag(trim["reversed"], f"{path}.reversed")
-        endpoints = edges[edge][::-1] if trim["reversed"] else edges[edge]
-    _interval(trim["domain"], f"{path}.domain")
-    _curve(trim["curve"], 2, trim["domain"], f"{path}.curve")
-    return endpoints
+        reversed_trim = _flag(trim["reversed"], f"{path}.reversed")
+        start, end = edges[edge]
+        endpoints = (end, start) if reversed_trim else (start, end)
+        use = edge, reversed_trim
+    domain = _interval(trim["domain"], f"{path}.domain")
+    _curve(trim["curve"], 2, domain, f"{path}.curve")
+    return endpoints, use
 
 
-def _face(face, edges, vertex_count, path):
-    face = _record(face, path, "surface uv_bounds reversed loops")
+def _face(data: object, edges: list[tuple[int, int]], vertex_count: int, path: str) -> tuple[dict[int, list[bool]], set[int]]:
+    face = _record(data, path, "surface uv_bounds reversed loops")
     _surface(face["surface"], f"{path}.surface")
     for axis, bounds in enumerate(_array(face["uv_bounds"], f"{path}.uv_bounds", 2)):
         _interval(bounds, f"{path}.uv_bounds[{axis}]")
-    _flag(face["reversed"], f"{path}.reversed")
+    reversed_face = _flag(face["reversed"], f"{path}.reversed")
     roles = []
-    uses = defaultdict(list)
+    uses: dict[int, list[bool]] = defaultdict(list)
+    singular_vertices: set[int] = set()
     for loop_index, loop in enumerate(_array(face["loops"], f"{path}.loops")):
         loop_path = f"{path}.loops[{loop_index}]"
         loop = _record(loop, loop_path, "role trims")
@@ -201,9 +279,13 @@ def _face(face, edges, vertex_count, path):
         _require(trims, loop_path, "a loop requires at least one trim")
         endpoints = []
         for index, trim in enumerate(trims):
-            endpoints.append(_trim(trim, edges, vertex_count, f"{loop_path}.trims[{index}]"))
-            if trim["edge"] is not None:
-                uses[trim["edge"]].append(trim["reversed"] != face["reversed"])
+            vertices, use = _trim(trim, edges, vertex_count, f"{loop_path}.trims[{index}]")
+            endpoints.append(vertices)
+            if use is None:
+                singular_vertices.add(vertices[0])
+            else:
+                edge, reversed_trim = use
+                uses[edge].append(reversed_trim != reversed_face)
         for index, (_, end) in enumerate(endpoints):
             _require(
                 end == endpoints[(index + 1) % len(endpoints)][0],
@@ -219,12 +301,12 @@ def _face(face, edges, vertex_count, path):
                 path,
                 "paired seam trims must use opposite orientations",
             )
-    return uses
+    return uses, singular_vertices
 
 
-def _shells(shells, face_count, uses, path):
-    face_owners = {}
-    members = []
+def _shells(shells: object, face_count: int, uses: dict[int, list[tuple[int, bool]]], path: str) -> None:
+    face_owners: dict[int, int] = {}
+    members: list[set[int]] = []
     roles = []
     for index, shell in enumerate(_array(shells, path)):
         shell_path = f"{path}[{index}]"
@@ -235,10 +317,9 @@ def _shells(shells, face_count, uses, path):
             "expected an outer or inner shell",
         )
         roles.append(shell["role"])
-        faces = _array(shell["faces"], f"{shell_path}.faces")
+        faces = [_reference(face, face_count, f"{shell_path}.faces") for face in _array(shell["faces"], f"{shell_path}.faces")]
         _require(faces, shell_path, "a shell requires at least one face")
         for face in faces:
-            _reference(face, face_count, f"{shell_path}.faces")
             _require(
                 face not in face_owners,
                 shell_path,
@@ -249,7 +330,7 @@ def _shells(shells, face_count, uses, path):
     _require(roles.count("outer") == 1, path, "a solid requires exactly one outer shell")
     _require(len(face_owners) == face_count, path, "shells must partition all solid faces")
 
-    adjacent = defaultdict(set)
+    adjacent: dict[int, set[int]] = defaultdict(set)
     for incidences in uses.values():
         _require(len(incidences) == 2, path, "a shell edge requires two incidences")
         (first, forward), (second, backward) = incidences
@@ -276,9 +357,9 @@ def _shells(shells, face_count, uses, path):
         _require(visited == faces, f"{path}[{index}]", "shell faces must be connected")
 
 
-def _component(component, kind, path):
+def _component(data: object, kind: object, path: str) -> None:
     fields = "kind vertices edges faces shells" if kind == "solid" else "kind vertices edges faces"
-    component = _record(component, path, fields)
+    component = _record(data, path, fields)
     _require(component["kind"] == kind, path, f"expected a {kind} component")
     vertices = _array(component["vertices"], f"{path}.vertices")
     _require(vertices, path, "a component requires at least one vertex")
@@ -288,13 +369,14 @@ def _component(component, kind, path):
     faces = _array(component["faces"], f"{path}.faces")
     if kind == "face":
         _require(len(faces) == 1, path, "a face component contains exactly one face")
-    uses = defaultdict(list)
+    uses: dict[int, list[tuple[int, bool]]] = defaultdict(list)
+    referenced_vertices = {vertex for edge in edges for vertex in edge}
     for face_index, face in enumerate(faces):
-        for edge, orientations in _face(face, edges, len(vertices), f"{path}.faces[{face_index}]").items():
+        face_uses, singular_vertices = _face(face, edges, len(vertices), f"{path}.faces[{face_index}]")
+        referenced_vertices.update(singular_vertices)
+        for edge, orientations in face_uses.items():
             uses[edge].extend((face_index, orientation) for orientation in orientations)
     _require(len(uses) == len(edges), path, "every edge must have a trim")
-    referenced_vertices = {vertex for edge in edges for vertex in edge}
-    referenced_vertices.update(trim["vertex"] for face in faces for loop in face["loops"] for trim in loop["trims"] if trim["edge"] is None)
     _require(
         len(referenced_vertices) == len(vertices),
         f"{path}.vertices",
@@ -304,9 +386,9 @@ def _component(component, kind, path):
         _shells(component["shells"], len(faces), uses, f"{path}.shells")
 
 
-def validate(data):
+def validate(value: object) -> None:
     """Raise ValueError for malformed structure or invalid indexed topology."""
-    data = _record(data, "$", "schema version units tolerances kind components")
+    data = _record(value, "$", "schema version units tolerances kind components")
     _require(data["schema"] == SCHEMA, "$.schema", "unsupported BRep interchange schema")
     _require(
         type(data["version"]) is int and data["version"] == VERSION,

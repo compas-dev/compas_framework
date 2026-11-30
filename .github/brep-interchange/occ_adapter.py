@@ -1,11 +1,20 @@
 """Open CASCADE adapter for the planar BRep interchange prototype."""
 
+from analytic_fixture import CENTER
+from analytic_fixture import HEIGHT
+from analytic_fixture import MAJOR_RADIUS
+from analytic_fixture import MINOR_RADIUS
+from analytic_fixture import RADIUS
+from analytic_fixture import XAXIS
+from analytic_fixture import ZAXIS
 from OCC.Core import BRep
+from OCC.Core import BRepAdaptor
 from OCC.Core import BRepBuilderAPI
 from OCC.Core import BRepCheck
 from OCC.Core import BRepClass3d
 from OCC.Core import BRepGProp
 from OCC.Core import BRepPrimAPI
+from OCC.Core import GeomAbs
 from OCC.Core import GProp
 from OCC.Core import TopAbs
 from OCC.Core import TopExp
@@ -77,7 +86,29 @@ def make_fixture(name: str) -> TopoDS.TopoDS_Shape:
         shape = face.Face()
         shape.Reverse()
         return shape
+    axis = gp.gp_Ax2(gp.gp_Pnt(*CENTER), gp.gp_Dir(*ZAXIS), gp.gp_Dir(*XAXIS))
+    if name == "sphere":
+        return BRepPrimAPI.BRepPrimAPI_MakeSphere(axis, RADIUS).Solid()
+    if name == "cylinder":
+        return BRepPrimAPI.BRepPrimAPI_MakeCylinder(axis, RADIUS, HEIGHT).Solid()
+    if name == "cone":
+        return BRepPrimAPI.BRepPrimAPI_MakeCone(axis, RADIUS, 0.0, HEIGHT).Solid()
+    if name == "torus":
+        return BRepPrimAPI.BRepPrimAPI_MakeTorus(axis, MAJOR_RADIUS, MINOR_RADIUS).Solid()
     raise ValueError(f"Unknown OCC fixture: {name}")
+
+
+def analytic_surface_types(shape: TopoDS.TopoDS_Shape) -> list[str]:
+    """Read the analytic support types from native OCC face adaptors."""
+    kinds = {
+        GeomAbs.GeomAbs_Plane: "plane",
+        GeomAbs.GeomAbs_Sphere: "sphere",
+        GeomAbs.GeomAbs_Cylinder: "cylinder",
+        GeomAbs.GeomAbs_Cone: "cone",
+        GeomAbs.GeomAbs_Torus: "torus",
+    }
+    faces = _index(shape, TopAbs.TopAbs_FACE)
+    return [kinds.get(BRepAdaptor.BRepAdaptor_Surface(TopoDS.topods.Face(faces(i))).GetType(), "other") for i in range(1, faces.Size() + 1)]
 
 
 def measure(shape: TopoDS.TopoDS_Shape) -> dict[str, bool | float]:
