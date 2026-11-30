@@ -95,3 +95,18 @@ machine variance rather than tessellation regressions. Future benchmarks
 should use the existing `performance`
 marker with recorded input sizes, warm-up policy, backend versions, and
 per-backend baselines.
+
+## BRep JSON qualification
+
+The native candidate workflow can require four installed-wheel BRep
+checks with `brep_json: true`. These cover standalone and nested COMPAS
+JSON, a frozen OCC legacy archive, and legacy fallback. Select a reviewed
+manifest containing Core and OCC wheels with the BRep interchange API.
+
+The separate `rhino-brep-integration.yml` workflow runs nine fixtures
+through OCC → Rhino 8 → OCC and Rhino 8 → OCC → Rhino 8. It verifies each
+JSON handoff and the exact Rhino codec bundle on a dedicated protected
+macOS runner. The initiative's first local run passed both layers.
+Hosted qualification requires the reviewed BRep-enabled manifest and
+the protected Rhino runner.
+[Candidate and Rhino runner instructions](https://github.com/compas-dev/compas_framework/blob/c3-upgrade/.github/candidates/README.md)
