@@ -1,0 +1,85 @@
+name: rhino-brep-integration
+
+on:
+  push:
+    branches:
+      - initiative/brep-json-interchange
+    paths:
+      - .github/candidates/brep-linux-py312.json
+  workflow_dispatch:
+    inputs:
+      manifest_path:
+        description: Reviewed Linux candidate manifest with BRep interchange Core and OCC wheels
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rhino-brep-integration
+  cancel-in-progress: false
+
+jobs:
+  qualify-linux-candidates:
+    if: github.repository == 'compas-dev/compas_framework' && github.ref_protected
+    uses: ./.github/workflows/native-candidate-integration.yml
+    with:
+      manifest_path: ${{ inputs.manifest_path || '.github/candidates/brep-linux-py312.json' }}
+      brep_json: true
+
+  assemble-rhino-harness:
+    if: github.repository == 'compas-dev/compas_framework' && github.ref_protected
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage the framework fixture harness
+        run: |
+          mkdir -p "${RUNNER_TEMP}/rhino-harness/scripts"
+          cp .github/scripts/{candidate_artifacts,run_rhino_brep_candidate}.py "${RUNNER_TEMP}/rhino-harness/scripts/"
+          cp -R .github/brep-interchange "${RUNNER_TEMP}/rhino-harness/"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rhino-brep-harness
+          path: ${{ runner.temp }}/rhino-harness
+          if-no-files-found: error
+          retention-days: 1
+
+  execute-rhino:
+    needs: [qualify-linux-candidates, assemble-rhino-harness]
+    permissions: {}
+    runs-on:
+      group: compas-rhino8
+      labels: [self-hosted, macOS, rhino8]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: verified-native-candidates
+          path: ${{ runner.temp }}/rhino-input-${{ github.run_id }}-${{ github.run_attempt }}/candidates
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: rhino-brep-harness
+          path: ${{ runner.temp }}/rhino-input-${{ github.run_id }}-${{ github.run_attempt }}/harness
+      - name: Run all nine fixtures through both complete native round trips
+        env:
+          RHINO8_OCC_PYTHON: ${{ vars.RHINO8_OCC_PYTHON }}
+          RHINO8_BREP_CODEC_ZIP: ${{ vars.RHINO8_BREP_CODEC_ZIP }}
+          PYTHONPATH: ""
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          inputs="${RUNNER_TEMP}/rhino-input-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          "${RHINO8_OCC_PYTHON:?Set the path to the runner OCC Python 3.12 environment}" \
+            "${inputs}/harness/scripts/run_rhino_brep_candidate.py" \
+            --candidate-bundle "${inputs}/candidates" \
+            --bundle "${RHINO8_BREP_CODEC_ZIP:?Set the path to the verified Rhino 8 codec ZIP}" \
+            --output "${RUNNER_TEMP}/rhino-brep-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rhino-brep-round-trip-results
+          path: |
+            ${{ runner.temp }}/rhino-brep-${{ github.run_id }}-${{ github.run_attempt }}/artifact-evidence.json
+            ${{ runner.temp }}/rhino-brep-${{ github.run_id }}-${{ github.run_attempt }}/matrix/*.json
+          if-no-files-found: error

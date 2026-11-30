@@ -11,6 +11,11 @@ on:
         required: false
         default: .github/candidates/native-linux-py312.json
         type: string
+      brep_json:
+        description: Require BRep JSON contracts with interchange-capable Core and OCC candidates
+        required: false
+        default: false
+        type: boolean
   workflow_dispatch:
     inputs:
       manifest_path:
@@ -18,6 +23,11 @@ on:
         required: false
         default: .github/candidates/native-linux-py312.json
         type: string
+      brep_json:
+        description: Require BRep JSON contracts with interchange-capable Core and OCC candidates
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -31,6 +41,8 @@ jobs:
     if: github.repository == 'compas-dev/compas_framework' && github.ref_protected
     runs-on: ubuntu-24.04
     environment: candidate-artifact-retrieval
+    env:
+      CANDIDATE_MANIFEST: ${{ inputs.manifest_path || '.github/candidates/native-linux-py312.json' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +54,15 @@ jobs:
         with:
           version: "0.12.7"
       - run: uv sync --frozen --only-group candidate --no-install-project
+      - name: Locate the reviewed candidate manifest
+        shell: bash
+        run: |
+          if [[ ! "${CANDIDATE_MANIFEST}" =~ ^\.github/candidates/[a-zA-Z0-9][a-zA-Z0-9._-]*\.json$ ]] ||
+             [[ ! -f "${CANDIDATE_MANIFEST}" || -L "${CANDIDATE_MANIFEST}" ]] ||
+             ! git ls-files --error-unmatch -- "${CANDIDATE_MANIFEST}" >/dev/null; then
+            printf 'Select a tracked JSON manifest in .github/candidates.\n' >&2
+            exit 1
+          fi
       - id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -58,7 +79,7 @@ jobs:
           CANDIDATE_ARTIFACT_TOKEN: ${{ steps.app-token.outputs.token }}
         run: >-
           uv run --no-sync python .github/scripts/candidate_artifacts.py retrieve
-          "${{ inputs.manifest_path || '.github/candidates/native-linux-py312.json' }}"
+          "${CANDIDATE_MANIFEST}"
           "${RUNNER_TEMP}/verified-native-candidates"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -94,6 +115,8 @@ jobs:
           cp .github/scripts/candidate_artifacts.py "${RUNNER_TEMP}/framework-integration/harness/"
           cp .github/candidates/candidate_integration.py "${RUNNER_TEMP}/framework-integration/harness/"
           cp .github/candidates/candidate_typing_consumer.py "${RUNNER_TEMP}/framework-integration/harness/"
+          cp .github/candidates/candidate_brep_json.py "${RUNNER_TEMP}/framework-integration/harness/"
+          cp .github/candidates/brep_legacy_occ_v1.json "${RUNNER_TEMP}/framework-integration/harness/"
           cp .github/candidates/environment-native-linux-py312.yml "${RUNNER_TEMP}/framework-integration/harness/"
           cp .github/candidates/runtime-linux-py312.txt "${RUNNER_TEMP}/framework-integration/harness/"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -155,4 +178,20 @@ jobs:
             --required test_installed_entry_points_discover_lightweight_plugins \
             --required test_cgal_result_passes_directly_to_core_and_libigl \
             --required test_occ_backend_constructs_core_brep
+      - name: Require installed BRep JSON contracts
+        if: inputs.brep_json
+        shell: bash -el {0}
+        env:
+          PIP_NO_INDEX: "1"
+          PYTHONPATH: ""
+        run: |
+          cd "${RUNNER_TEMP}/candidate-execution"
+          cp "${RUNNER_TEMP}/framework-integration/harness/candidate_brep_json.py" .
+          cp "${RUNNER_TEMP}/framework-integration/harness/brep_legacy_occ_v1.json" .
+          python -m pytest candidate_brep_json.py --junitxml candidate-brep-json-junit.xml
+          python "${RUNNER_TEMP}/framework-integration/harness/candidate_artifacts.py" verify-junit candidate-brep-json-junit.xml \
+            --required test_candidate_brep_standalone_json_roundtrip \
+            --required test_candidate_brep_nested_json_roundtrip \
+            --required test_candidate_brep_reads_historical_occ_json \
+            --required test_candidate_brep_legacy_fallback_remains_readable
 

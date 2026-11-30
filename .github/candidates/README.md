@@ -78,6 +78,66 @@ protected and that `.github/workflows/build.yml` is the approved producer
 workflow. The live verifier rejects other workflow paths and events, but this
 repository-settings check remains an explicit human trust boundary.
 
+## BRep JSON qualification
+
+Use a reviewed manifest that includes the BRep interchange revisions of
+Core and `compas_occ`. Set `brep_json: true` when calling or dispatching
+the native candidate workflow. The Linux job runs four required checks
+outside the checkouts with the installed candidate wheels.
+
+- Standalone Core BRep JSON uses the shared schema and preserves the native solid, units, name, and GUID.
+- Nested COMPAS JSON preserves BReps and other COMPAS objects.
+- The frozen OCC v1 archive loads through the existing reader.
+- A valid shape outside the shared codec's supported geometry uses readable legacy JSON.
+
+The frozen archive was written with pre-interchange Core
+`1c0ce44eea89be64a208cca7f6e21b53040af8e9`, OCC
+`7fdf2ffb57d1de16308020e14ec626d79e65a034`, and OCCT 7.9.0. Its SHA-256 is
+`984fa34b7df5e21305b5cb1fe11e8cd3927d6da5632cef65a055871e755d242a`.
+Keep it as a historical input when updating the writers.
+[Frozen archive](brep_legacy_occ_v1.json)
+
+The Rhino workflow first requires those Linux checks. A reviewed manifest
+at `.github/candidates/brep-linux-py312.json` triggers the workflow when
+pushed to the protected BRep initiative branch. GitHub also permits a
+manual run once the workflow is present on the default branch.
+[GitHub workflow triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
+
+The workflow downloads the verified candidates and runs on a dedicated
+self-hosted macOS runner in the `compas-rhino8` group with label `rhino8`.
+Restrict that runner group to this reviewed framework workflow on protected
+refs. The runner account needs an open Rhino 8 session with
+RhinoCode enabled and Python 3.9 available in the host. Set
+`RHINO8_OCC_PYTHON` to the absolute path of the runner's Python 3.12
+environment with `pythonocc-core`, `packaging`, and `jsonschema` available.
+Set `RHINO8_BREP_CODEC_ZIP` to the runner-local path of the Rhino package's
+verified bundle. The harness checks the archive hash and the hashes of
+the codec modules that were loaded in Rhino. This job runs on a protected
+framework ref and receives the candidate artifacts without repository
+permissions.
+[Rhino workflow](../workflows/rhino-brep-integration.yml) · [Runner group access](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/manage-access)
+
+Each of the nine fixtures travels OCC → Rhino 8 → OCC and Rhino 8 → OCC →
+Rhino 8. The returning host reads the intermediate kernel's re-export.
+The verifier checks the exact payload handed across each leg and compares
+native validity, geometry, topology, and cavity membership. It also checks
+both orders of the native Rhino compound tuple.
+
+For a local run from the framework checkout, use the OCC environment and
+provide the exact wheels and Rhino ZIP.
+
+```sh
+work=$(mktemp -d)
+python .github/scripts/run_rhino_brep_candidate.py \
+  --wheels /absolute/path/to/compas.whl /absolute/path/to/compas_occ.whl \
+  --bundle /absolute/path/to/compas-rhino8-brep-codec-1.0.0.zip \
+  --output "$work/results"
+```
+
+The runner installs both wheels without dependency resolution into the
+temporary output and checks their import locations. It records the
+artifact hashes and the reports for both closed loops there.
+
 ## Promotion
 
 Before a dependent package is promoted, run `verify-public-candidates.yml`
