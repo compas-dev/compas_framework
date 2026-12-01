@@ -849,6 +849,22 @@ def test_trusted_workflow_isolated_from_pull_requests_and_secrets():
     assert "actions/checkout" not in execute
 
 
+def test_rhino_qualification_passes_only_the_required_retrieval_secrets():
+    workflows = ROOT / ".github" / "workflows"
+    native = (workflows / "native-candidate-integration.yml").read_text(encoding="utf-8")
+    rhino = (workflows / "rhino-brep-integration.yml").read_text(encoding="utf-8")
+    workflow_call = native.split("  workflow_call:", 1)[1].split("  workflow_dispatch:", 1)[0]
+    qualify = rhino.split("  qualify-linux-candidates:", 1)[1].split("  assemble-rhino-harness:", 1)[0]
+    assert "uses: ./.github/workflows/native-candidate-integration.yml" in qualify
+    assert qualify.split("    secrets:\n", 1)[1].rstrip().splitlines() == [
+        "      CANDIDATE_ARTIFACT_APP_ID: ${{ secrets.CANDIDATE_ARTIFACT_APP_ID }}",
+        "      CANDIDATE_ARTIFACT_PRIVATE_KEY: ${{ secrets.CANDIDATE_ARTIFACT_PRIVATE_KEY }}",
+    ]
+    assert "      CANDIDATE_ARTIFACT_APP_ID:\n        required: true" in workflow_call
+    assert "      CANDIDATE_ARTIFACT_PRIVATE_KEY:\n        required: true" in workflow_call
+    assert "secrets." not in rhino.split("  assemble-rhino-harness:", 1)[1]
+
+
 def test_pull_request_contract_workflow_has_no_credentials():
     workflow = (ROOT / ".github" / "workflows" / "candidate-contracts.yml").read_text(encoding="utf-8")
 

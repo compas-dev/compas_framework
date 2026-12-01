@@ -15,6 +15,11 @@ on:
         required: false
         default: false
         type: boolean
+    secrets:
+      CANDIDATE_ARTIFACT_APP_ID:
+        required: true
+      CANDIDATE_ARTIFACT_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       manifest_path:

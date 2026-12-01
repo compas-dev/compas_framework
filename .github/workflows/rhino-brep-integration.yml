@@ -27,6 +27,9 @@ jobs:
     with:
       manifest_path: ${{ inputs.manifest_path || '.github/candidates/brep-linux-py312.json' }}
       brep_json: true
+    secrets:
+      CANDIDATE_ARTIFACT_APP_ID: ${{ secrets.CANDIDATE_ARTIFACT_APP_ID }}
+      CANDIDATE_ARTIFACT_PRIVATE_KEY: ${{ secrets.CANDIDATE_ARTIFACT_PRIVATE_KEY }}
 
   assemble-rhino-harness:
     if: github.repository == 'compas-dev/compas_framework' && github.ref_protected
