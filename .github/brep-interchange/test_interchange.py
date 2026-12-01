@@ -7,6 +7,8 @@ from importlib.resources import files
 from pathlib import Path
 from zipfile import ZipFile
 
+from element_fixture import ELEMENT_FIXTURES
+from element_fixture import check_element_data
 from interchange_validation import SCHEMA
 from interchange_validation import VERSION
 from interchange_validation import validate
@@ -53,12 +55,14 @@ def _verify_host(path: Path, bundle_evidence: dict) -> dict:
     return host
 
 
-def _validate_payload(path: Path, validator: Draft202012Validator) -> str:
+def _validate_payload(path: Path, validator: Draft202012Validator, fixture: str, origin: str, metrics: dict) -> str:
     contents = path.read_bytes()
     data = json.loads(contents)
     try:
         validator.validate(data)
         validate(data)
+        if fixture in ELEMENT_FIXTURES and check_element_data(fixture, data, origin) != metrics.get("element_metadata"):
+            raise ValueError("The report differs from the geometry-matched element metadata.")
     except (ValidationError, ValueError) as error:
         raise ValueError(f"Invalid fixture {path}: {error}") from error
     return sha256(contents).hexdigest()
@@ -86,6 +90,7 @@ def verify_exchange(directory: Path, *, bundle: Path) -> None:
     )
     digests: dict[str, str] = {}
     for stage, source, host_results in stages:
+        origin = stage.split("-", maxsplit=1)[0]
         suffix = "-source" if source is None else ""
         report = _read_json(directory / f"{stage}{suffix}-report.json")
         if host_results is not None and host_results != report:
@@ -101,7 +106,7 @@ def verify_exchange(directory: Path, *, bundle: Path) -> None:
                 if (metrics.get("input_file"), metrics.get("input_sha256")) != (input_name, digests[input_name]):
                     raise ValueError(f"{stage} did not consume the preceding native export for {fixture}.")
             payload = f"{stage}-{fixture}.json"
-            digest = _validate_payload(directory / payload, validator)
+            digest = _validate_payload(directory / payload, validator, fixture, origin, metrics)
             if metrics.get("output_sha256") != digest:
                 raise ValueError(f"{stage} report does not identify its output file {payload}.")
             digests[payload] = digest

@@ -32,6 +32,7 @@ def _staged_modules(directory):
         "run_probe",
         "run_interchange",
         "analytic_fixture",
+        "element_fixture",
         "interchange",
         "interchange_validation",
         "rhino_adapter",

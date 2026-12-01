@@ -15,6 +15,9 @@ from typing import Literal
 from analytic_fixture import ANALYTIC_FIXTURES
 from analytic_fixture import measure as measure_analytic
 from analytic_fixture import signature as analytic_signature
+from element_fixture import ELEMENT_FIXTURES
+from element_fixture import check_element_data
+from element_fixture import seed_element_data
 from interchange import from_prototype_data
 from interchange import to_prototype_data
 from interchange_validation import validate
@@ -178,6 +181,10 @@ def run(backend: Backend, phase: Phase, directory: Path, source: Backend | None 
             else:
                 native = adapter.make_fixture(name)
             data = write_brep(native, units="mm")
+            if name in ELEMENT_FIXTURES:
+                seed_element_data(name, data, origin)
+                native = read_brep(data)
+                data = write_brep(native, units=data["units"])
             _fixture_signature(name, data)
         else:
             input_path = directory / f"{input_prefix}-{name}.json"
@@ -194,6 +201,8 @@ def run(backend: Backend, phase: Phase, directory: Path, source: Backend | None 
                 raise ValueError(f"{backend} re-export changed topology for {name}.")
 
         properties = _measure_fixture(backend, adapter, name, native, data)
+        if name in ELEMENT_FIXTURES:
+            properties["element_metadata"] = check_element_data(name, data, origin)
         if input_prefix is not None:
             properties["input_file"] = input_path.name
             properties["input_sha256"] = sha256(contents).hexdigest()

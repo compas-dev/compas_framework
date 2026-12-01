@@ -110,6 +110,9 @@ through OCC → Rhino 8 → OCC and Rhino 8 → OCC → Rhino 8. It verifies eac
 JSON handoff and the exact Rhino codec bundle on a dedicated protected
 macOS runner. The fixtures include native sphere, cylinder, cone and
 torus solids with checks for retained analytic geometry, seams and poles.
-Hosted qualification requires the reviewed BRep-enabled manifest, the
-Rhino codec bundle SHA-256 and the protected Rhino runner.
+The box and periodic seam fixtures also verify topology element UUIDs and
+attribute dictionaries at geometrically identified faces, vertices, and
+edges. Hosted qualification for these checks requires reviewed Core and
+OCC wheels and the Rhino bundle with element metadata support, the bundle
+SHA-256, and the protected Rhino runner.
 [Candidate and Rhino runner instructions](https://github.com/compas-dev/compas_framework/blob/c3-upgrade/.github/candidates/README.md)

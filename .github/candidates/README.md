@@ -132,6 +132,14 @@ analytic solids it checks native surface types, shared seam edges, singular
 trims, area, volume, and point containment. It also checks both orders of
 the native Rhino compound tuple.
 
+The box and periodic NURBS seam fixtures verify element UUIDs and attributes
+with metadata-capable Core and OCC wheels and the Rhino codec. Checks locate
+the two equal-area box faces by their X coordinates and identify the
+vertices, edge, and shared seam by geometry. Each direction has distinct UUIDs.
+The checks compare complete attribute dictionaries, including nested JSON
+with a literal `dtype` key. Hosted metadata qualification requires a
+reviewed manifest and bundle with this schema.
+
 For a local run from the framework checkout, use the OCC environment and
 provide the exact wheels and Rhino ZIP.
 
@@ -139,7 +147,7 @@ provide the exact wheels and Rhino ZIP.
 work=$(mktemp -d)
 python .github/scripts/run_rhino_brep_candidate.py \
   --wheels /absolute/path/to/compas.whl /absolute/path/to/compas_occ.whl \
-  --bundle /absolute/path/to/compas-rhino8-brep-codec-1.1.0.zip \
+  --bundle /absolute/path/to/compas-rhino8-brep-codec-1.2.0.zip \
   --bundle-sha256 '<reviewed bundle SHA-256>' \
   --output "$work/results"
 ```
