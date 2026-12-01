@@ -75,10 +75,15 @@ def manifest_data(*packages: dict[str, object]) -> dict[str, object]:
     }
 
 
-def live_manifest_data() -> dict[str, object]:
-    return manifest_data(
+def live_manifest_data(*, brep: bool = False) -> dict[str, object]:
+    core_and_occ = (
         package("compas", "compas-dev/compas", artifact_id=1),
         package("compas_occ", "compas-dev/compas_occ", artifact_id=2, depends_on=["compas"]),
+    )
+    if brep:
+        return manifest_data(*core_and_occ)
+    return manifest_data(
+        *core_and_occ,
         package("compas_cgal", "compas-dev/compas_cgal", artifact_id=3, depends_on=["compas"], platform="manylinux_2_28_x86_64"),
         package("compas_libigl", "compas-dev/compas_libigl", artifact_id=4, depends_on=["compas"], platform="manylinux_2_28_x86_64"),
     )
@@ -141,8 +146,8 @@ def write_manifest(path: Path, data: dict[str, object]) -> candidate_artifacts.M
     return candidate_artifacts.load_manifest(path)
 
 
-def write_bundle(tmp_path: Path) -> tuple[Path, candidate_artifacts.Manifest]:
-    data = live_manifest_data()
+def write_bundle(tmp_path: Path, *, brep: bool = False) -> tuple[Path, candidate_artifacts.Manifest]:
+    data = live_manifest_data(brep=brep)
     bundle = tmp_path / "bundle"
     wheels = bundle / "wheels"
     wheels.mkdir(parents=True)
@@ -205,17 +210,56 @@ def test_manifest_rejects_missing_candidate_from_live_set():
         candidate_artifacts.parse_manifest(data, require_live_set=True)
 
 
-def test_live_manifest_rejects_unapproved_repository_or_artifact_name():
-    data = live_manifest_data()
+def test_brep_manifest_accepts_exact_core_and_occ_set():
+    manifest = candidate_artifacts.parse_manifest(live_manifest_data(brep=True), brep=True)
+
+    assert [item.distribution for item in candidate_artifacts._topological_candidates(manifest)] == ["compas", "compas-occ"]
+
+
+def test_candidate_profiles_reject_missing_and_extra_distributions():
+    brep_data = live_manifest_data(brep=True)
+    packages = brep_data["packages"]
+    assert isinstance(packages, list)
+
+    with pytest.raises(CandidateError, match="exactly"):
+        candidate_artifacts.parse_manifest(brep_data, require_live_set=True)
+    with pytest.raises(CandidateError, match="exactly"):
+        candidate_artifacts.parse_manifest(live_manifest_data(), brep=True)
+
+    packages.pop()
+    with pytest.raises(CandidateError, match="exactly"):
+        candidate_artifacts.parse_manifest(brep_data, brep=True)
+
+
+def test_brep_manifest_cli_applies_live_producer_checks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    data = live_manifest_data(brep=True)
+    path = tmp_path / "manifest.json"
+    write_manifest(path, data)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "validate-manifest", str(path), "--brep"])
+
+    candidate_artifacts.main()
+
+    packages = data["packages"]
+    assert isinstance(packages, list)
+    packages[0]["repository"] = "other/compas"
+    write_manifest(path, data)
+    with pytest.raises(SystemExit, match="1"):
+        candidate_artifacts.main()
+    assert "repository" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("brep", [False, True], ids=["native", "brep"])
+def test_live_manifest_rejects_unapproved_repository_or_artifact_name(brep: bool):
+    data = live_manifest_data(brep=brep)
     packages = data["packages"]
     assert isinstance(packages, list)
     first = packages[0]
     assert isinstance(first, dict)
     first["repository"] = "other/compas"
     with pytest.raises(CandidateError, match="repository"):
-        candidate_artifacts.parse_manifest(data, require_live_set=True)
+        candidate_artifacts.parse_manifest(data, require_live_set=True, brep=brep)
 
-    data = live_manifest_data()
+    data = live_manifest_data(brep=brep)
     packages = data["packages"]
     assert isinstance(packages, list)
     first = packages[0]
@@ -224,7 +268,7 @@ def test_live_manifest_rejects_unapproved_repository_or_artifact_name():
     assert isinstance(artifact, dict)
     artifact["name"] = "other"
     with pytest.raises(CandidateError, match="artifact name"):
-        candidate_artifacts.parse_manifest(data, require_live_set=True)
+        candidate_artifacts.parse_manifest(data, require_live_set=True, brep=brep)
 
 
 def test_wheel_verification_accepts_compressed_platform_tags_and_dependencies(tmp_path: Path):
@@ -491,8 +535,9 @@ def test_artifact_provenance_accepts_output_retained_by_a_successful_rerun():
     assert url.startswith("https://api.github.com/")
 
 
-def test_retrieval_verifies_provenance_and_downloaded_archive_digest(tmp_path: Path):
-    data = live_manifest_data()
+@pytest.mark.parametrize("brep", [False, True], ids=["native", "brep"])
+def test_retrieval_verifies_provenance_and_downloaded_archive_digest(tmp_path: Path, brep: bool):
+    data = live_manifest_data(brep=brep)
     source = tmp_path / "source"
     source.mkdir()
     archives: dict[str, Path] = {}
@@ -526,15 +571,16 @@ def test_retrieval_verifies_provenance_and_downloaded_archive_digest(tmp_path: P
 
     client = Client()
     output = tmp_path / "verified"
-    candidate_artifacts.retrieve_candidates(manifest_path, output, client)
+    candidate_artifacts.retrieve_candidates(manifest_path, output, client, brep=brep)
 
-    assert candidate_artifacts.verify_offline_bundle(output).by_name.keys() == candidate_artifacts.LIVE_DISTRIBUTIONS
+    expected = {"compas", "compas-occ"} if brep else {"compas", "compas-occ", "compas-cgal", "compas-libigl"}
+    assert candidate_artifacts.verify_offline_bundle(output, brep=brep).by_name.keys() == expected
 
     corrupt = tmp_path / "corrupt.zip"
     corrupt.write_bytes(b"changed archive")
     archives[next(iter(archives))] = corrupt
     with pytest.raises(CandidateError, match="downloaded archive digest mismatch"):
-        candidate_artifacts.retrieve_candidates(manifest_path, tmp_path / "rejected", client)
+        candidate_artifacts.retrieve_candidates(manifest_path, tmp_path / "rejected", client, brep=brep)
 
 
 def test_safe_extraction_rejects_traversal_symlinks_and_extra_files(tmp_path: Path):
@@ -560,25 +606,28 @@ def _write_symlink(archive: zipfile.ZipFile, name: str) -> None:
     archive.writestr(info, "target")
 
 
-def test_offline_bundle_revalidates_exact_inventory_and_hashes(tmp_path: Path):
-    bundle, manifest = write_bundle(tmp_path / "hash")
+@pytest.mark.parametrize("brep", [False, True], ids=["native", "brep"])
+def test_offline_bundle_revalidates_exact_inventory_and_hashes(tmp_path: Path, brep: bool):
+    bundle, manifest = write_bundle(tmp_path / "hash", brep=brep)
 
-    assert candidate_artifacts.verify_offline_bundle(bundle) == manifest
+    assert candidate_artifacts.verify_offline_bundle(bundle, brep=brep) == manifest
+    with pytest.raises(CandidateError, match="exactly"):
+        candidate_artifacts.verify_offline_bundle(bundle, brep=not brep)
 
     selected = bundle / "wheels" / manifest.packages[0].wheel.filename
     selected.write_bytes(selected.read_bytes() + b"tampered")
     with pytest.raises(CandidateError, match="digest mismatch"):
-        candidate_artifacts.verify_offline_bundle(bundle)
+        candidate_artifacts.verify_offline_bundle(bundle, brep=brep)
 
-    missing_bundle, missing_manifest = write_bundle(tmp_path / "missing")
+    missing_bundle, missing_manifest = write_bundle(tmp_path / "missing", brep=brep)
     (missing_bundle / "wheels" / missing_manifest.packages[0].wheel.filename).unlink()
     with pytest.raises(CandidateError, match="missing or unexpected"):
-        candidate_artifacts.verify_offline_bundle(missing_bundle)
+        candidate_artifacts.verify_offline_bundle(missing_bundle, brep=brep)
 
-    extra_bundle, _ = write_bundle(tmp_path / "extra")
+    extra_bundle, _ = write_bundle(tmp_path / "extra", brep=brep)
     (extra_bundle / "wheels" / "unexpected.whl").write_bytes(b"unexpected")
     with pytest.raises(CandidateError, match="missing or unexpected"):
-        candidate_artifacts.verify_offline_bundle(extra_bundle)
+        candidate_artifacts.verify_offline_bundle(extra_bundle, brep=brep)
 
 
 def junit(tmp_path: Path, body: str) -> Path:
@@ -687,8 +736,9 @@ def test_release_order_blocks_changed_public_files_for_every_dependent(monkeypat
             candidate_artifacts.verify_public_artifacts(manifest, before=dependent)
 
 
-def test_install_uses_topological_no_index_no_deps_commands(tmp_path: Path, monkeypatch):
-    bundle, manifest = write_bundle(tmp_path)
+@pytest.mark.parametrize("brep", [False, True], ids=["native", "brep"])
+def test_install_uses_topological_no_index_no_deps_commands(tmp_path: Path, monkeypatch, brep: bool):
+    bundle, manifest = write_bundle(tmp_path, brep=brep)
     framework = tmp_path / "framework-bundle" / "framework"
     framework.mkdir(parents=True)
     framework_wheel = framework / "compas_framework-0.1.3-py3-none-any.whl"
@@ -703,7 +753,7 @@ def test_install_uses_topological_no_index_no_deps_commands(tmp_path: Path, monk
 
     monkeypatch.setattr(candidate_artifacts.subprocess, "run", run)
 
-    candidate_artifacts.install_candidates(bundle, framework.parent, Path("/candidate/python"))
+    candidate_artifacts.install_candidates(bundle, framework.parent, Path("/candidate/python"), brep=brep)
 
     assert len(calls) == len(manifest.packages) + 2
     install_calls = calls[:-1]

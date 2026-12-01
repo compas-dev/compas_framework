@@ -35,7 +35,7 @@ for name in ("compas", "compas_occ"):
 
 
 def _candidate_wheels(bundle: Path) -> tuple[Path, Path]:
-    manifest = verify_offline_bundle(bundle)
+    manifest = verify_offline_bundle(bundle, brep=True)
     wheels = {item.distribution: bundle / "wheels" / item.wheel.filename for item in manifest.packages}
     return wheels["compas"], wheels["compas-occ"]
 

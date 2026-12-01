@@ -98,10 +98,12 @@ per-backend baselines.
 
 ## BRep JSON qualification
 
-The native candidate workflow can require four installed-wheel BRep
-checks with `brep_json: true`. These cover standalone and nested COMPAS
-JSON, a missing unit declaration, and an analytic sphere. Select a reviewed
-manifest containing Core and OCC wheels with the BRep interchange API.
+With `brep_json: true`, the native candidate workflow verifies a reviewed
+manifest containing exactly the Core and OCC wheels for the BRep
+interchange API. It applies the same artifact provenance and hash checks
+used for the four-package native qualification. Its installed-wheel
+tests cover standalone and nested COMPAS JSON, a missing unit
+declaration, and an analytic sphere.
 
 The separate `rhino-brep-integration.yml` workflow runs thirteen fixtures
 through OCC → Rhino 8 → OCC and Rhino 8 → OCC → Rhino 8. It verifies each

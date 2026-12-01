@@ -7,24 +7,22 @@ on:
   workflow_call:
     inputs:
       manifest_path:
-        description: Reviewed candidate manifest in this repository
+        description: Reviewed candidate manifest path. Defaults to the manifest for the selected package set.
         required: false
-        default: .github/candidates/native-linux-py312.json
         type: string
       brep_json:
-        description: Require BRep JSON contracts with interchange-capable Core and OCC candidates
+        description: Qualify the Core and OCC wheels with the BRep JSON contracts
         required: false
         default: false
         type: boolean
   workflow_dispatch:
     inputs:
       manifest_path:
-        description: Reviewed candidate manifest in this repository
+        description: Reviewed candidate manifest path. Defaults to the manifest for the selected package set.
         required: false
-        default: .github/candidates/native-linux-py312.json
         type: string
       brep_json:
-        description: Require BRep JSON contracts with interchange-capable Core and OCC candidates
+        description: Qualify the Core and OCC wheels with the BRep JSON contracts
         required: false
         default: false
         type: boolean
@@ -42,7 +40,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: candidate-artifact-retrieval
     env:
-      CANDIDATE_MANIFEST: ${{ inputs.manifest_path || '.github/candidates/native-linux-py312.json' }}
+      CANDIDATE_MANIFEST: ${{ inputs.manifest_path || (inputs.brep_json && '.github/candidates/brep-linux-py312.json' || '.github/candidates/native-linux-py312.json') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,11 +67,7 @@ jobs:
           app-id: ${{ secrets.CANDIDATE_ARTIFACT_APP_ID }}
           private-key: ${{ secrets.CANDIDATE_ARTIFACT_PRIVATE_KEY }}
           owner: compas-dev
-          repositories: |
-            compas
-            compas_occ
-            compas_cgal
-            compas_libigl
+          repositories: ${{ inputs.brep_json && 'compas,compas_occ' || 'compas,compas_occ,compas_cgal,compas_libigl' }}
       - name: Retrieve and verify admitted candidate artifacts
         env:
           CANDIDATE_ARTIFACT_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -81,6 +75,7 @@ jobs:
           uv run --no-sync python .github/scripts/candidate_artifacts.py retrieve
           "${CANDIDATE_MANIFEST}"
           "${RUNNER_TEMP}/verified-native-candidates"
+          ${{ inputs.brep_json && '--brep' || '' }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: verified-native-candidates
@@ -160,7 +155,9 @@ jobs:
           "${RUNNER_TEMP}/verified-native-candidates"
           "${RUNNER_TEMP}/framework-integration"
           --python "$(command -v python)"
+          ${{ inputs.brep_json && '--brep' || '' }}
       - name: Run installed runtime and typing contracts outside all checkouts
+        if: ${{ !inputs.brep_json }}
         shell: bash -el {0}
         env:
           PIP_NO_INDEX: "1"
@@ -184,6 +181,7 @@ jobs:
           PIP_NO_INDEX: "1"
           PYTHONPATH: ""
         run: |
+          mkdir -p "${RUNNER_TEMP}/candidate-execution"
           cd "${RUNNER_TEMP}/candidate-execution"
           cp "${RUNNER_TEMP}/framework-integration/harness/candidate_brep_json.py" .
           python -m pytest candidate_brep_json.py --junitxml candidate-brep-json-junit.xml

@@ -80,9 +80,21 @@ repository-settings check remains an explicit human trust boundary.
 
 ## BRep JSON qualification
 
-Use a reviewed manifest that includes the BRep interchange revisions of
-Core and `compas_occ`. Set `brep_json: true` when calling or dispatching
-the native candidate workflow. The Linux job runs four required checks
+Use `brep-linux-py312.json` for the protected BRep qualification. It
+contains exactly the reviewed Core and `compas_occ` wheels used by the
+Rhino matrix. The BRep path uses the same repository, workflow, PR,
+archive, wheel hash, and metadata checks as the four-package native
+integration path.
+
+Validate the BRep manifest with the repository verifier.
+
+```sh
+python .github/scripts/candidate_artifacts.py validate-manifest \
+  .github/candidates/brep-linux-py312.json --brep
+```
+
+Set `brep_json: true` when calling or dispatching the native candidate
+workflow with this manifest. The Linux job runs four required checks
 outside the checkouts with the installed candidate wheels.
 
 - Standalone Core BRep JSON uses the shared schema and preserves the native solid, units, name, and GUID.
