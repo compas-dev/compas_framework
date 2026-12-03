@@ -1,1 +1,1 @@
-compas_viewer @ git+https://github.com/compas-dev/compas_viewer.git@ff9c36e6400ddc9cfcb541d55f4613c0479a8cd1
+compas_viewer @ git+https://github.com/compas-dev/compas_viewer.git@0e2310e7383a4c39ebdcf815f5f6a84678494965

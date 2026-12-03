@@ -77,8 +77,8 @@ from PySide6.QtWidgets import QTableWidget
 from PySide6.QtWidgets import QTabWidget
 from PySide6.QtWidgets import QToolButton
 
-CORE_COMMIT = "9f4db763d2de0dd9bcddabd29e63bb047ac20385"
-VIEWER_COMMIT = "ff9c36e6400ddc9cfcb541d55f4613c0479a8cd1"
+CORE_COMMIT = "e36187e55b0c7b68899e6f73f39e97e4ad45857a"
+VIEWER_COMMIT = "0e2310e7383a4c39ebdcf815f5f6a84678494965"
 MODEL_COMMIT = "f8842589c7d3ce3c87d5f042d00de3efdf3f281c"
 
 
