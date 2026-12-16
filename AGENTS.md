@@ -83,10 +83,12 @@ takes place in the COMPAS Hub.
 - Package CI is the authoritative clean-environment check for one repository.
   It verifies that the committed package branch builds and passes its own
   configured quality, test, documentation, and artifact jobs.
-- Framework integration CI verifies coordinated package revisions together.
-  Pin the exact candidate commits and exercise cross-package runtime, plugin
-  discovery, typing, serialization, and native-backend contracts that cannot
-  be established by an individual package workflow.
+- Framework releases verify the wheel against released package versions from
+  PyPI on the supported matrix. Keep the coordinated versions in
+  `pyproject.toml` and record the versions resolved in CI.
+- Initiative branches exercise the affected cross-package contracts. Record
+  the revisions tested and require exact candidate artifacts when the
+  release risk depends on the shipped distributions.
 - Candidate-artifact CI verifies the exact wheels and distributions intended
   for admission or release. A source build or editable install does not count
   as evidence that independently built or published artifacts work together.

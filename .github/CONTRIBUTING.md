@@ -21,8 +21,8 @@ In short, this is how that works.
    uv run --no-sync invoke check typecheck test docs
    ```
 
-5. Branch from `main` for ordinary changes. For COMPAS 3 upgrade work, use
-   `c3-upgrade` or the base agreed for the initiative in the COMPAS Hub.
+5. Branch from `main`. For package upgrades and focused integration, use a
+   dedicated branch and track the initiative in the COMPAS Hub.
 6. Repeat the ordinary checks and run any relevant integration checks:
 
    ```bash

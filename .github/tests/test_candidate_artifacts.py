@@ -874,7 +874,7 @@ def test_pull_request_contract_workflow_has_no_credentials():
     assert "permissions:\n  contents: read" in workflow
 
 
-def test_candidate_workflows_pin_external_actions_and_release_cannot_publish():
+def test_candidate_workflows_pin_external_actions_and_cannot_publish():
     workflow_directory = ROOT / ".github" / "workflows"
     for filename in (
         "candidate-contracts.yml",
@@ -885,7 +885,7 @@ def test_candidate_workflows_pin_external_actions_and_release_cannot_publish():
         uses = [line.split("uses:", 1)[1].strip().split(" #", 1)[0] for line in workflow.splitlines() if "uses:" in line]
         assert uses
         assert all("@" in value and len(value.rsplit("@", 1)[1]) == 40 for value in uses)
-
-    release = (workflow_directory / "release.yml").read_text(encoding="utf-8")
-    assert "pypa/gh-action-pypi-publish" not in release
-    assert "gh release create" not in release
+        assert "id-token: write" not in workflow
+        assert "pypa/gh-action-pypi-publish" not in workflow
+        assert "compas-actions/github-release" not in workflow
+        assert "gh release create" not in workflow
