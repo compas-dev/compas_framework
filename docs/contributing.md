@@ -1,22 +1,15 @@
 # Contributing
 
-Install [uv](https://docs.astral.sh/uv/) and synchronize the tooling environment
-from the repository root:
+Install [uv](https://docs.astral.sh/uv/) and run the tooling-only checks from
+the canonical checkout.
 
 ```bash
-uv sync --locked --project .github/tooling
+uv sync --locked --only-group dev --no-install-project
+uv run --no-sync invoke check typecheck test docs
 ```
 
-Run focused tests while developing, then run the repository checks:
-
-```bash
-uv run --no-sync --project .github/tooling ruff check .
-uv run --no-sync --project .github/tooling ruff format --check .
-uv run --no-sync --project .github/tooling pyright
-uv run --no-sync --project .github/tooling pytest -p no:cacheprovider tests/test_package.py
-uv run --no-sync --project .github/tooling mkdocs build --strict
-```
-
-Use the canonical checkout and keep checkpoints visible in the handoff or
-draft PR. Install native dependencies separately using the owning package's
-documented environment when working on cross-package integration.
+Base ordinary changes and package-integration branches on `main`. Keep
+initiatives in their own branches and coordinate the work in COMPAS Hub.
+Use the owning package's documented environment for native development.
+Once a package publishes its compatible release, open a Framework pull
+request with the version and a focused integration check.

@@ -1,34 +1,15 @@
 # COMPAS Framework
 
-The integration and release package for the main COMPAS framework packages:
-`compas`, `compas_occ`, `compas_cgal`, `compas_libigl`, `compas_gmsh`,
-`compas_viewer`, `compas_model`, `compas_shapeop`, and `compas_session`.
-
-In addition to providing one installation target, this repository hosts
-full-framework tests, data roundtrips, performance checks, examples, and
-documentation.
-
-## Installation
+Install a tested set of COMPAS 3 packages with one command.
 
 ```bash
-pip install compas_framework
+python -m pip install compas_framework
 ```
 
-Host integrations are available as extras:
+The metapackage installs COMPAS, the Open CASCADE backend (`compas_occt`),
+and the CGAL and libigl plugins. It supports CPython 3.12–3.14. The tested
+wheel platforms are Linux x86-64, macOS Apple Silicon, and Windows x86-64.
 
-```bash
-pip install "compas_framework[rhino]"
-pip install "compas_framework[blender]"
-pip install "compas_framework[hosts]"
-```
-
-Python 3.12 or newer is required. Some geometry backends have native
-dependencies and may be easier to install through conda-forge.
-
-## Documentation
-
-For more information, check out the online documentation here: [COMPAS Framework docs](https://compas.dev/compas_framework)
-
-## Issue Tracker
-
-If you find a bug or if you have a problem with running the code, please file an issue on the [Issue Tracker](https://github.com/compas-dev/compas_framework/issues).
+See the [documentation](https://compas.dev/compas_framework/) for the package
+versions, installation requirements, and release process. Report issues on
+[GitHub](https://github.com/compas-dev/compas_framework/issues).

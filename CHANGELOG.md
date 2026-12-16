@@ -9,16 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-* Added a locked environment for repository checks without installing framework
-  runtime packages and a manual clean-install check for the full metapackage.
+- Verify the installed Framework wheel with published dependencies and geometry
+  smoke tests on Linux, macOS, and Windows.
 
 ### Changed
 
-* Run ordinary CI on pull requests to any base branch and use canonical
-  checkouts for initiative work.
+- Coordinate the published releases of COMPAS 3, CGAL, OCCT, and libigl.
+- Use compas-actions v2 for release preparation, verification, and publication.
+- Base package-integration branches on `main` and admit packages after their
+  compatible release passes integration checks.
 
 ### Removed
 
+- Remove the old OCC backend, other companion packages, and host extras from
+  the metapackage's dependency set. Install additional packages separately.
 
 ## [0.1.3] 2025-06-04
 
