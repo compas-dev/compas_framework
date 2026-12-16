@@ -79,7 +79,7 @@ jobs:
         env:
           FRAMEWORK_WORKSPACE: ${{ github.workspace }}
         run: |
-          uv venv --python "$(command -v python)" framework-smoke
+          python -m venv --without-pip framework-smoke
           smoke_python=framework-smoke/bin/python
           if [[ "$RUNNER_OS" == Windows ]]; then
             smoke_python=framework-smoke/Scripts/python.exe
