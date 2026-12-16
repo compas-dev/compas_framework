@@ -1,23 +1,20 @@
 # Testing Strategy
 
-Ordinary pull requests run a pure tooling check on Python 3.12–3.14 across
-Linux, macOS, and Windows, plus a strict documentation build. The tooling check
-does not install the framework or its runtime dependencies.
+The `build` workflow runs on pull requests to `main` and is called by the
+release workflow. It builds and checks one source distribution and one
+Framework wheel built from that source distribution. It also builds the
+documentation with strict MkDocs settings.
 
-For a coordinated release, the manual `framework-install` workflow builds
-one metapackage wheel and attempts a clean install of its required
-dependencies from PyPI on each target in `framework-matrix.json`. Run it
-after the intended upstream releases are available and record the result
-alongside the runtime integration evidence.
+For CPython 3.12–3.14 on Linux x86-64, macOS Apple Silicon, and Windows x86-64,
+the workflow runs the tooling-only checks, then installs that same Framework
+wheel into a fresh environment with published PyPI wheels. It checks dependency
+consistency and records the resolved versions. The installed-wheel test uses
+COMPAS to construct and tessellate an OCCT solid, slice the tessellation with
+CGAL, and calculate its vertex masses with libigl.
 
-Cross-package integration can cover:
+Run **build** from the Actions tab to repeat the full check on demand. See
+[Contributing](contributing.md) for local checks.
 
-- plugin discovery and dispatch through public COMPAS APIs;
-- data roundtrips across serialization formats and package boundaries;
-- end-to-end workflows combining geometry, algorithms, models, and viewing;
-- performance baselines for representative cross-package operations; and
-- installation checks for coordinated package releases.
-
-Use the `integration`, `roundtrip`, `performance`, `gui`, and `native_backend`
-markers to select tests by capability. Tests needing a display or native
-backend should skip with a precise reason when that capability is unavailable.
+Initiative branches run the tests needed for the contracts they change. An
+admission PR adds the package's published version and the relevant integration
+check to the release set.

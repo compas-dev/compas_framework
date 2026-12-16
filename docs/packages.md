@@ -1,24 +1,11 @@
 # Package Matrix
 
-| Package | Framework role |
-| --- | --- |
-| `compas` | Core data structures, geometry, plugins, and serialization |
-| `compas_occ` | Open CASCADE geometry backend |
-| `compas_cgal` | CGAL algorithms and geometry processing |
-| `compas_libigl` | libigl algorithms and geometry processing |
-| `compas_gmsh` | Gmsh meshing integration |
-| `compas_viewer` | Interactive visualization |
-| `compas_model` | Shared AEC model data structure |
-| `compas_shapeop` | ShapeOp constraint solving |
-| `compas_session` | Session management for COMPAS workflows and tools |
-
-Compatibility is established by the framework test suite and released as one
-versioned dependency set.
-
-## Optional host integrations
-
-| Extra | Packages | Host |
+| Package | Published version | Framework role |
 | --- | --- | --- |
-| `rhino` | `compas_rhino`, `compas_ghpython` | Rhino and Grasshopper |
-| `blender` | `compas_blender` | Blender |
-| `hosts` | All three host-integration packages | Rhino, Grasshopper, and Blender |
+| `compas` | 3.0.0 | Core data structures, geometry, plugins, and serialization |
+| `compas_cgal` | 0.11.0 | CGAL algorithms and geometry processing |
+| `compas_occt` | 0.2.0 | Open CASCADE geometry backend |
+| `compas_libigl` | 0.8.0 | libigl algorithms and geometry processing |
+
+The wheel's dependency metadata comes from `pyproject.toml`. Each Framework
+release verifies the declared versions together using PyPI wheels.

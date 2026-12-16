@@ -1,14 +1,8 @@
 # COMPAS Framework
 
-`compas_framework` is the integration and release package for the main COMPAS
-framework. It provides one tested installation target and a home for workflows
-that cross package boundaries.
+`compas_framework` installs a verified combination of COMPAS 3, the Open
+CASCADE backend (`compas_occt`), CGAL, and libigl. Each Framework release
+checks its [package versions](packages.md) together on the supported platforms.
 
-The distribution installs `compas`, `compas_occ`, `compas_cgal`,
-`compas_libigl`, `compas_gmsh`, `compas_viewer`, `compas_model`,
-`compas_shapeop`, and `compas_session`. Rhino, Grasshopper, and Blender
-integrations are available as optional extras.
-
-This repository focuses on framework-level plugin discovery, data roundtrips,
-performance checks, examples, and documentation. Implementations owned by one
-package remain in that package's repository.
+See [Installation](installation.md) to install the metapackage and
+[Testing Strategy](testing.md) for the checks that run on each release.
