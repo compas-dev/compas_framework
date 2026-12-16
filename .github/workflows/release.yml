@@ -70,8 +70,10 @@ jobs:
       - uses: astral-sh/setup-uv@ae62891fec2bb8e7d6c99fc78c9fec3a63790f8d # v10.0.0
         with:
           version: "0.12.7"
-      - run: uv sync --locked --only-group docs --no-install-project
-      - run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+      - name: Synchronize documentation tools outside the checkout
+        run: |
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/framework-docs" uv sync --locked --only-group docs --no-install-project
+          echo "$RUNNER_TEMP/framework-docs/bin" >> "$GITHUB_PATH"
       - uses: compas-dev/compas-actions/docs@v2
         with:
           setup-project: "false"
