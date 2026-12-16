@@ -40,6 +40,7 @@ REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 PLACEHOLDER = re.compile(r"(?:change[-_ ]?me|placeholder|todo|example|0{12,})", re.IGNORECASE)
 SUPPORTED_TARGET = ("ubuntu-24.04", "linux", "x86_64", "3.12")
 LIVE_DISTRIBUTIONS = frozenset({"compas", "compas-occ", "compas-cgal", "compas-libigl"})
+BREP_DISTRIBUTIONS = frozenset({"compas", "compas-occ"})
 LIVE_REPOSITORIES = {
     "compas": "compas-dev/compas",
     "compas-occ": "compas-dev/compas_occ",
@@ -155,8 +156,24 @@ def _digest(value: str, context: str) -> str:
     return digest
 
 
-def parse_manifest(data: object, *, require_live_set: bool = False) -> Manifest:
-    """Parse and validate a candidate manifest."""
+def parse_manifest(data: object, *, require_live_set: bool = False, brep: bool = False) -> Manifest:
+    """Parse and validate a candidate manifest.
+
+    Parameters
+    ----------
+    data
+        The decoded manifest.
+    require_live_set
+        Require the complete native candidate set and approved producers.
+    brep
+        Require the BRep candidate set and approved producers.
+
+    Returns
+    -------
+    Manifest
+        The validated candidate metadata.
+
+    """
 
     root = _mapping(data, "manifest")
     _exact_keys(root, {"schema_version", "target", "packages"}, "manifest")
@@ -296,11 +313,13 @@ def parse_manifest(data: object, *, require_live_set: bool = False) -> Manifest:
 
     manifest = Manifest(schema_version=1, target=target, packages=tuple(candidates))
     _topological_candidates(manifest)
-    if require_live_set and set(manifest.by_name) != LIVE_DISTRIBUTIONS:
-        raise CandidateError(f"live manifest must contain exactly {sorted(LIVE_DISTRIBUTIONS)!r}")
-    if require_live_set:
-        for distribution, repository in LIVE_REPOSITORIES.items():
-            candidate = manifest.by_name[distribution]
+    if require_live_set or brep:
+        expected = BREP_DISTRIBUTIONS if brep else LIVE_DISTRIBUTIONS
+        if manifest.by_name.keys() != expected:
+            raise CandidateError(f"live manifest must contain exactly {sorted(expected)!r}")
+        for candidate in manifest.packages:
+            distribution = candidate.distribution
+            repository = LIVE_REPOSITORIES[distribution]
             if candidate.repository != repository:
                 raise CandidateError(f"live manifest repository for {distribution!r} must be {repository!r}")
             if candidate.artifact.name != LIVE_ARTIFACT_NAMES[distribution]:
@@ -310,12 +329,13 @@ def parse_manifest(data: object, *, require_live_set: bool = False) -> Manifest:
     return manifest
 
 
-def load_manifest(path: Path, *, require_live_set: bool = False) -> Manifest:
+def load_manifest(path: Path, *, require_live_set: bool = False, brep: bool = False) -> Manifest:
+    """Read a manifest and validate its selected candidate set."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise CandidateError(f"cannot read candidate manifest {path}: {error}") from error
-    return parse_manifest(data, require_live_set=require_live_set)
+    return parse_manifest(data, require_live_set=require_live_set, brep=brep)
 
 
 def _topological_candidates(manifest: Manifest) -> tuple[Candidate, ...]:
@@ -604,10 +624,10 @@ def verify_artifact_provenance(candidate: Candidate, artifact: dict[str, Any], r
     return download_url
 
 
-def retrieve_candidates(manifest_path: Path, output: Path, client: GitHubClient) -> None:
+def retrieve_candidates(manifest_path: Path, output: Path, client: GitHubClient, *, brep: bool = False) -> None:
     """Retrieve and verify all candidate artifacts into an offline bundle."""
 
-    manifest = load_manifest(manifest_path, require_live_set=True)
+    manifest = load_manifest(manifest_path, require_live_set=True, brep=brep)
     if output.exists():
         if not output.is_dir() or any(output.iterdir()):
             raise CandidateError(f"output directory must be empty: {output}")
@@ -635,13 +655,13 @@ def retrieve_candidates(manifest_path: Path, output: Path, client: GitHubClient)
         "wheels": {candidate.wheel.filename: candidate.wheel.sha256 for candidate in sorted(manifest.packages, key=lambda item: item.distribution)},
     }
     (output / "bundle.json").write_text(json.dumps(bundle, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    verify_offline_bundle(output, manifest)
+    verify_offline_bundle(output, manifest, brep=brep)
 
 
-def verify_offline_bundle(bundle: Path, manifest: Manifest | None = None) -> Manifest:
+def verify_offline_bundle(bundle: Path, manifest: Manifest | None = None, *, brep: bool = False) -> Manifest:
     """Revalidate a credential-free candidate bundle before installation."""
 
-    bundled_manifest = load_manifest(bundle / "manifest.json", require_live_set=True)
+    bundled_manifest = load_manifest(bundle / "manifest.json", require_live_set=True, brep=brep)
     if manifest is not None and bundled_manifest != manifest:
         raise CandidateError("bundled manifest differs from the selected manifest")
     actual_root = {path.name for path in bundle.iterdir()}
@@ -685,10 +705,10 @@ def _framework_wheel(framework_bundle: Path) -> Path:
     return wheels[0]
 
 
-def install_candidates(bundle: Path, framework_bundle: Path, python: Path) -> None:
+def install_candidates(bundle: Path, framework_bundle: Path, python: Path, *, brep: bool = False) -> None:
     """Install the verified candidates and framework wheel without resolution."""
 
-    manifest = verify_offline_bundle(bundle)
+    manifest = verify_offline_bundle(bundle, brep=brep)
     framework_wheel = _framework_wheel(framework_bundle)
     environment = os.environ.copy()
     environment["PIP_NO_INDEX"] = "1"
@@ -822,6 +842,9 @@ def _parser() -> argparse.ArgumentParser:
     install.add_argument("framework_bundle", type=Path)
     install.add_argument("--python", required=True, type=Path)
 
+    for command in (validate, retrieve, verify_bundle, install):
+        command.add_argument("--brep", action="store_true", help="Require exactly the Core and OCC candidates from approved producers.")
+
     junit = subparsers.add_parser("verify-junit")
     junit.add_argument("report", type=Path)
     junit.add_argument("--required", action="append", default=[])
@@ -837,14 +860,14 @@ def main() -> None:
     args = _parser().parse_args()
     try:
         if args.command == "validate-manifest":
-            load_manifest(args.manifest, require_live_set=args.live)
+            load_manifest(args.manifest, require_live_set=args.live, brep=args.brep)
         elif args.command == "retrieve":
             token = os.environ.get("CANDIDATE_ARTIFACT_TOKEN", "")
-            retrieve_candidates(args.manifest, args.output, GitHubClient(token))
+            retrieve_candidates(args.manifest, args.output, GitHubClient(token), brep=args.brep)
         elif args.command == "verify-bundle":
-            verify_offline_bundle(args.bundle)
+            verify_offline_bundle(args.bundle, brep=args.brep)
         elif args.command == "install":
-            install_candidates(args.bundle, args.framework_bundle, args.python)
+            install_candidates(args.bundle, args.framework_bundle, args.python, brep=args.brep)
         elif args.command == "verify-junit":
             verify_junit(args.report, args.required)
         elif args.command == "verify-public":

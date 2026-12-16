@@ -26,15 +26,10 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
 ]
 dependencies = [
-    "compas>=3.0.0",
-    "compas_cgal",
-    "compas_gmsh",
-    "compas_libigl",
-    "compas_model",
-    "compas_occ",
-    "compas_session",
-    "compas_shapeop",
-    "compas_viewer",
+    "compas==3.0.0",
+    "compas_cgal==0.11.0",
+    "compas_occt==0.2.0",
+    "compas_libigl==0.8.0",
 ]
 
 [project.urls]
@@ -61,6 +56,7 @@ dev = [
     { include-group = "build" },
 ]
 tests = [
+    "packaging>=26,<27",
     "pytest>=9,<10",
     "pytest-cov>=7,<8",
 ]
@@ -77,6 +73,7 @@ build = [
     "wheel>=0.45,<1",
     { include-group = "tests" },
 ]
+
 candidate = [
     "jsonschema>=4.26,<5",
     "packaging>=26,<27",
@@ -84,12 +81,6 @@ candidate = [
     "pytest>=9,<10",
     "ruff>=0.14,<1",
 ]
-
-[tool.uv.sources]
-compas = { git = "https://github.com/compas-dev/compas.git", rev = "9b1518f74fe7d0315626954d8b893756f8dae06d" }
-compas-occ = { git = "https://github.com/compas-dev/compas_occ.git", rev = "5a4cf9701007266e517996181c8476488c4030d9" }
-compas-cgal = { git = "https://github.com/compas-dev/compas_cgal.git", rev = "a46eecab71de5dfea6df7380d2eafb7185cc789a" }
-compas-libigl = { git = "https://github.com/compas-dev/compas_libigl.git", rev = "86e3f1e0e02d6dc7cf9ad8049ac57c4c7d801877" }
 
 # ============================================================================
 # setuptools config
@@ -111,8 +102,8 @@ where = ["src"]
 # ============================================================================
 
 [tool.pytest.ini_options]
-minversion = "6.0"
-testpaths = ["tests", "src/compas_framework"]
+minversion = "9.0"
+testpaths = ["tests/test_package.py"]
 python_files = ["test_*.py", "*_test.py", "test.py"]
 addopts = [
     "-ra",
@@ -164,10 +155,7 @@ replace = "[{new_version}] {now:%Y-%m-%d}"
 line-length = 179
 indent-width = 4
 target-version = "py312"
-extend-exclude = [
-    "tests/test_geometry_tessellation_integration.py",
-    "tests/test_native_geometry_backends.py",
-]
+extend-exclude = ["tests/integration"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
@@ -190,7 +178,7 @@ max-doc-length = 179
 [tool.ruff.format]
 docstring-code-format = true
 docstring-code-line-length = "dynamic"
-exclude = ["docs/**/*.md", "initiatives/**/*.md"]
+exclude = ["docs/**/*.md"]
 
 [tool.pyright]
 include = [

@@ -1,71 +1,45 @@
+import tomllib
+from importlib.metadata import distributions
 from pathlib import Path
 from runpy import run_path
 
-
-def test_version_is_available():
-    namespace = run_path(str(Path(__file__).parents[1] / "src" / "compas_framework" / "__init__.py"))
-
-    assert namespace["__version__"]
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 
-def test_local_build_uses_current_working_tree(tmp_path):
-    source = Path(__file__).parents[1]
-    namespace = run_path(str(source / "tasks.py"))
-    command = namespace["_build_command"](source, tmp_path / "dist")
-
-    assert f'uv build "{source}"' in command
-    assert "git archive" not in command
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_release_workflow_cannot_publish():
-    workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "release.yml").read_text()
+def test_version_matches_release_configuration():
+    version = run_path(str(ROOT / "src" / "compas_framework" / "__init__.py"))["__version__"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
-    forbidden = (
-        "contents: write",
-        "id-token: write",
-        "gh-action-pypi-publish",
-        "github-release",
-        'deploy: "true"',
-    )
-    assert all(value not in workflow for value in forbidden)
+    assert version == project["tool"]["bumpversion"]["current_version"]
 
 
-def test_candidate_contracts_validate_every_workflow():
-    workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "candidate-contracts.yml").read_text()
+def test_runtime_dependencies_are_published_versions():
+    configuration = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    dependencies = [Requirement(value) for value in configuration["project"]["dependencies"]]
 
-    assert "github.com/rhysd/actionlint/cmd/actionlint@914e7df21a07ef503a81201c76d2b11c789d3fca" in workflow
-    assert "-color .github/workflows/*.yml" in workflow
-
-
-def test_candidate_integration_push_runs_build_and_docs_but_not_release():
-    workflows = Path(__file__).parents[1] / ".github" / "workflows"
-    build = (workflows / "build.yml").read_text()
-    docs = (workflows / "docs.yml").read_text()
-    release = (workflows / "release.yml").read_text()
-
-    trigger = "branches: [main, initiative/candidate-artifact-integration]"
-    assert trigger in build
-    assert trigger in docs
-    assert trigger not in release
-    assert "branches: [main]" in release
-
-
-def test_native_candidate_integration_runs_from_the_protected_initiative_branch():
-    workflow = (Path(__file__).parents[1] / ".github" / "workflows" / "native-candidate-integration.yml").read_text()
-
-    assert "push:\n    branches:\n      - initiative/candidate-artifact-integration" in workflow
-    assert "inputs.manifest_path || '.github/candidates/native-linux-py312.json'" in workflow
+    assert {canonicalize_name(requirement.name) for requirement in dependencies} == {
+        "compas",
+        "compas-cgal",
+        "compas-libigl",
+        "compas-occt",
+    }
+    for requirement in dependencies:
+        assert requirement.url is None
+        assert requirement.marker is None
+        assert not requirement.extras
+        (specifier,) = requirement.specifier
+        assert specifier.operator == "=="
+        assert "*" not in specifier.version
+    assert "sources" not in configuration["tool"].get("uv", {})
 
 
-def test_framework_examples_page_is_link_oriented():
-    page = (Path(__file__).parents[1] / "docs" / "examples.md").read_text()
+def test_development_environment_contains_only_tools():
+    configuration = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    runtime = {canonicalize_name(Requirement(value).name) for value in configuration["project"]["dependencies"]}
+    installed = {canonicalize_name(distribution.metadata["Name"]) for distribution in distributions()}
 
-    assert "outside the ordinary Ruff, Pyright, and runtime gates" in page
-    assert "```python" not in page
-
-
-def test_pending_candidate_fixtures_are_outside_ordinary_static_gates():
-    configuration = (Path(__file__).parents[1] / "pyproject.toml").read_text()
-
-    assert '"tests/test_geometry_tessellation_integration.py"' in configuration
-    assert '"tests/test_native_geometry_backends.py"' in configuration
+    assert not installed.intersection(runtime | {"compas-framework"})

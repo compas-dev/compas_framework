@@ -10,7 +10,7 @@ on:
       - ".github/scripts/native_typing_consumer.py"
       - ".github/scripts/native_typing_consumer.pyright.json"
       - ".github/workflows/native-integration.yml"
-      - "tests/test_native_geometry_backends.py"
+      - "tests/integration/test_native_geometry_backends.py"
 
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: compas-dev/compas-actions/ci@5c64e6e2b576a1232d28fed47d9478ca8eb63b2d # v2 candidate
+      - uses: compas-dev/compas-actions/ci@v2
         with:
           python-version: "3.12"
           management-tool: conda
@@ -60,7 +60,7 @@ jobs:
           python -m pytest
           --basetemp "${RUNNER_TEMP}/pytest"
           -o cache_dir="${RUNNER_TEMP}/pytest-cache"
-          tests/test_native_geometry_backends.py
+          tests/integration/test_native_geometry_backends.py
       - name: Type-check installed-package consumer
         shell: bash -el {0}
         run: |

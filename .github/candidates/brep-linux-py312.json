@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "target": {
+    "runner": "ubuntu-24.04",
+    "os": "linux",
+    "architecture": "x86_64",
+    "python": "3.12"
+  },
+  "packages": [
+    {
+      "distribution": "compas",
+      "version": "3.0.0",
+      "repository": "compas-dev/compas",
+      "commit": "097cabc6ac86141ce3b588e7489c594449c2e358",
+      "workflow": {
+        "run_id": 46674098344,
+        "run_attempt": 1,
+        "path": ".github/workflows/build.yml",
+        "event": "pull_request",
+        "pull_request": 1543,
+        "base_ref": "remove-future"
+      },
+      "artifact": {
+        "id": 15501479098,
+        "name": "candidate-linux-py312",
+        "archive_sha256": "90c5eb8be65782f6a5488018a51f2b3540b271303cc491c814217c6737f31ed8"
+      },
+      "wheel": {
+        "filename": "compas-3.0.0-py3-none-any.whl",
+        "sha256": "6840465e19392cca9c009e2f995a018b2d020c385403cc196940d986c9a1b0dc"
+      },
+      "depends_on": []
+    },
+    {
+      "distribution": "compas-occ",
+      "version": "1.5.0",
+      "repository": "compas-dev/compas_occ",
+      "commit": "9b1b5728885425584ffa1ce9520d680a5693528d",
+      "workflow": {
+        "run_id": 46674238087,
+        "run_attempt": 1,
+        "path": ".github/workflows/build.yml",
+        "event": "pull_request",
+        "pull_request": 33,
+        "base_ref": "c3-upgrade"
+      },
+      "artifact": {
+        "id": 15502032374,
+        "name": "candidate-linux-py312",
+        "archive_sha256": "f34290fdfbb48cc75ab487143f76b02987f41dbd0c6fb5c62f17a6d58b26c156"
+      },
+      "wheel": {
+        "filename": "compas_occ-1.5.0-py3-none-any.whl",
+        "sha256": "5eb0acd068fc0d9e08d151e450330d750101f640b9bfe17dbb2ac633009d4895"
+      },
+      "depends_on": [
+        "compas"
+      ]
+    }
+  ]
+}
